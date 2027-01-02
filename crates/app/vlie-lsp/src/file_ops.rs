@@ -245,6 +245,8 @@ fn starting_text(path: &Path, package: &PackageName, releases: &[JavaVersion]) -
     Some(text)
 }
 
+/// Initial package and declaration skeleton generated for a newly created
+/// Java or Kotlin file at `path`, or `None` when none applies.
 pub fn new_file_text_in_workspace(state: &ServerState, path: &Path) -> Option<String> {
     let (package, releases) = destination_package(state, &Vfs::canonical_path(path))?;
     starting_text(path, &package, &releases)

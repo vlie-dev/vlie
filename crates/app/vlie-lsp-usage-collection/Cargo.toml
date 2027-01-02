@@ -11,9 +11,6 @@ description = "LSP workspace usage collection, persisted file membership, and wr
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 tracing = { workspace = true }
 parking_lot = { workspace = true }

@@ -11,9 +11,6 @@ description = "LSP analysis work, resuming snapshot leases, and disk worker admi
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 async-lsp = { version = "0.2.4", default-features = false }
 parking_lot = { workspace = true }

@@ -20,12 +20,12 @@ use crate::snapshots::MAX_OUTSTANDING_SNAPSHOTS;
 /// the snapshot guard tolerates, so interactive requests keep the other
 /// half before an update finds the guard's limit passed (REQ-1300,
 /// REQ-8796).
-pub const BACKGROUND_SNAPSHOTS: usize = MAX_OUTSTANDING_SNAPSHOTS / 2;
+const BACKGROUND_SNAPSHOTS: usize = MAX_OUTSTANDING_SNAPSHOTS / 2;
 
 /// The free permits a diagnostics batch never takes for its workers, so a
 /// document pull and a code lens, the requests REQ-9882 bounds, start at
 /// once beside a running batch rather than waiting for its last unit.
-pub const REQUEST_RESERVE: usize = 2;
+const REQUEST_RESERVE: usize = 2;
 
 /// The background budget: the permits background requests, snapshot jobs
 /// and the workers of their diagnostics batches share, one for each
@@ -37,26 +37,10 @@ pub struct Budget {
 }
 
 impl Budget {
-    /// A budget of `slots` permits, at least one.
-    #[cfg(feature = "test-utils")]
-    pub(super) fn new(slots: usize) -> Self {
-        let slots = slots.max(1);
-        Budget {
-            pool: Arc::new(Semaphore::new(slots)),
-            slots,
-        }
-    }
-
-    /// A budget one smaller than `jobs`, so one worker is always free for
-    /// interactive requests, and at most [`BACKGROUND_SNAPSHOTS`], so
-    /// background work leaves interactive requests half the snapshots the
-    /// guard tolerates.
-    #[cfg(feature = "test-utils")]
-    pub(super) fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
-        Budget::new(Self::slots_for_jobs(jobs))
-    }
-
-    /// The shared worker limit derived from the snapshot guard.
+    /// The permits of a scheduler for `jobs`: one fewer than `jobs`, so one
+    /// worker is always free for interactive requests, at least one, and at
+    /// most [`BACKGROUND_SNAPSHOTS`], so background work leaves interactive
+    /// requests half the snapshots the guard tolerates.
     pub(super) fn slots_for_jobs(jobs: vlie_analysis::Jobs) -> usize {
         jobs.threads()
             .saturating_sub(1)

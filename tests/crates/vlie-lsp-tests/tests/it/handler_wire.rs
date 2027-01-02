@@ -4,10 +4,12 @@
 //! Full-router wire harness for the feature-handler tests.
 
 use std::ops::{Deref, DerefMut};
+use vlie_lsp_tests::wire::ServeWire as _;
 
 use vlie_lsp::bridge::Client;
 use vlie_lsp::router::Router;
 use vlie_lsp::server::ServerState;
+use vlie_runtime::scheduler::Scheduler;
 
 /// Full-router wrapper over [`vlie_lsp_tests::wire::Wire`] that
 /// registers [`vlie_lsp::register_handlers`] in addition to the core runtime.
@@ -27,6 +29,20 @@ impl Wire {
             vlie_lsp::register_handlers(router);
             extend(router);
         }))
+    }
+
+    /// [`Wire::serve`], running its analysis on `scheduler`.
+    pub(crate) fn serve_with_scheduler(
+        scheduler: Scheduler,
+        extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
+    ) -> Self {
+        Self(vlie_lsp_tests::wire::Wire::serve_with_scheduler(
+            scheduler,
+            move |router| {
+                vlie_lsp::register_handlers(router);
+                extend(router);
+            },
+        ))
     }
 }
 

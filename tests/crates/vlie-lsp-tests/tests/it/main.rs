@@ -1,57 +1,46 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The language server's integration tests, built as one test binary so a
-//! change relinks one executable instead of one per file.
+//! Language server protocol, session, diagnostics, and shared editor test fixtures.
 
 use vlie_test_support as _;
 
-mod build_state;
+mod actions;
+mod assist;
+mod colors;
+mod commands;
+mod completion;
+mod completion_inline;
+mod completion_list;
+mod completion_resolve;
 mod conformance;
 mod constructor_calls;
+mod debug;
 mod delivery;
-mod executor_reruns;
-mod idle_public;
+mod file_ops;
+mod formatting;
+mod handler_wire;
+mod hierarchy;
+mod inlay;
+mod inline_values;
 mod invalidation;
-mod library_changes;
+mod lenses;
+mod library;
 mod lifecycle;
-mod protocol_capabilities;
-mod protocol_capability_sets;
-mod protocol_code_spans;
-mod protocol_concurrency;
-mod protocol_config_notices;
-mod protocol_descriptor_reports;
-mod protocol_diagnostic_markup;
-mod protocol_file_ops_guard;
-mod protocol_lazy_text;
-mod protocol_library_uris;
-mod protocol_limits;
-mod protocol_log_registry;
-mod protocol_logging;
-mod protocol_partial_streams;
-mod protocol_position;
-mod protocol_recency;
-mod protocol_recency_capacity;
-mod protocol_resolve;
-mod protocol_semantic_cache;
-mod protocol_served_cache;
-mod protocol_settings;
-mod protocol_text;
-mod protocol_uinteger;
-mod protocol_uri;
-mod scheduling_snapshot_slots;
+mod navigation;
+mod notebooks;
+mod pull_diagnostics;
+mod pull_diagnostics_workspace;
+mod refactor_options;
+mod rename;
+mod resolve;
 mod search;
-mod semantic_tokens;
-mod server_public;
+mod semantic;
+mod server_entry;
 mod session;
-mod session_diagnostics_tests;
-mod session_edits_tests;
-mod session_executor;
-mod session_gates;
-mod session_replay;
-mod session_working_set_tests;
 mod signature_help;
-mod snapshot_guard;
+mod structure;
+mod text_search;
 mod window;
 mod wire;
 
@@ -85,86 +74,3 @@ fn attach_daemon_session(state: &mut vlie_lsp::server::ServerState) {
     });
     endpoint.attach(state);
 }
-mod protocol_transport;
-
-mod watch_public;
-mod watch_registration_public;
-
-mod handler_actions;
-mod handler_assist;
-mod handler_commands;
-mod handler_completion;
-mod handler_diagnostic_reports;
-mod handler_diagnostic_wire;
-mod handler_file_ops;
-mod handler_inlay;
-mod handler_navigation;
-mod handler_refactor_options;
-mod handler_semantic;
-mod handler_text_search;
-mod handler_wire;
-mod handler_workspace_pull;
-
-mod session_mapped_pages;
-
-mod session_host_relief;
-
-mod session_workspace_changes;
-
-mod session_workspace_settings;
-
-mod session_command_readiness;
-
-mod session_command_refresh;
-
-mod session_superseding;
-
-mod session_disk_changes;
-
-mod session_disk_membership;
-
-mod session_disk_rescans;
-
-mod session_refresh_contracts;
-
-mod session_delivery_contracts;
-
-mod session_delivery_push;
-
-mod session_delivery_save;
-
-mod session_delivery_configuration;
-
-mod session_document_race;
-
-mod session_progress;
-
-mod session_sync_contracts;
-
-mod session_staleness_race;
-
-mod session_build_prompts;
-
-mod session_disk_jobs;
-
-mod session_request_contracts;
-
-mod session_resuming_contracts;
-
-mod session_shutdown_discovery;
-
-mod session_actor_contracts;
-
-mod session_indexing_wire;
-
-mod session_indexing_percentage;
-
-mod session_server_indexing;
-
-mod session_server_membership;
-
-mod session_project_config;
-
-mod session_usage_contracts;
-
-mod session_usage_writeback;

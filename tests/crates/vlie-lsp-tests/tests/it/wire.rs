@@ -5,9 +5,9 @@
 
 use vlie_lsp::router::Router;
 use vlie_lsp::server::ServerState;
+use vlie_lsp_tests::wire::ServeWire as _;
 use vlie_lsp_tests::wire::Wire;
 
-mod bridge_tests;
 mod cancellation_tests;
 mod concurrency_tests;
 mod delivery_batch_tests;
@@ -32,11 +32,11 @@ fn serve(extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static) -> Wire
 }
 
 /// Serve the full router with an explicit background budget.
-fn serve_with_priority(
-    priority: &vlie_lsp_scheduling::priority::PriorityLayer,
+fn serve_with_background(
+    slots: usize,
     extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
 ) -> Wire {
-    Wire::serve_with_priority(priority, move |router| {
+    Wire::serve_with_background(slots, move |router| {
         vlie_lsp::register_handlers(router);
         extend(router);
     })

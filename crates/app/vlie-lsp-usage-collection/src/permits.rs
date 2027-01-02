@@ -31,19 +31,23 @@ pub struct Held<'a> {
 
 impl Permits {
     /// The permits a collection over `roots` needs, `local` being its
-    /// collector's own gate.
-    pub fn new(local: Arc<Mutex<()>>, roots: &[PathBuf]) -> Self {
+    /// collector's own gate and `cache` the user cache its lock files are in.
+    pub(super) fn new(local: Arc<Mutex<()>>, roots: &[PathBuf], cache: &Path) -> Self {
         Self {
             gates: std::iter::once(local)
                 .chain(collection_gates(roots))
                 .collect(),
-            lock_paths: usage_lock_paths(roots, &vlie_core::user_cache_dir()),
+            lock_paths: usage_lock_paths(roots, cache),
         }
     }
 
     /// Wait for every permit. The wait looks at `snapshot`'s revision every
     /// 10 ms and unwinds once a change cancels it, so the change doesn't wait
-    /// with it.
+    /// with it. A wait that ends so gives back what it took.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when a lock file can't be opened or locked.
     pub fn hold(&self, snapshot: &VlieDatabase) -> std::io::Result<Held<'_>> {
         let gates = self
             .gates
@@ -71,7 +75,7 @@ impl Permits {
 
 /// Coordinate collectors by physical workspace folder. Taking gates in
 /// canonical path order also covers overlapping multi-folder sessions.
-pub fn collection_gates(roots: &[PathBuf]) -> Vec<Arc<Mutex<()>>> {
+fn collection_gates(roots: &[PathBuf]) -> Vec<Arc<Mutex<()>>> {
     type Gates = FxHashMap<PathBuf, Weak<Mutex<()>>>;
     static GATES: OnceLock<Mutex<Gates>> = OnceLock::new();
     let mut roots: Vec<_> = roots.iter().map(|root| Vfs::canonical_path(root)).collect();
@@ -97,7 +101,7 @@ pub fn collection_gates(roots: &[PathBuf]) -> Vec<Arc<Mutex<()>>> {
 /// The root key is independent of the model and toolchain salts used for
 /// index stores. Processes sharing this cache serialize the whole usage
 /// calculation, not just its individual LMDB writes.
-pub fn usage_lock_paths(roots: &[PathBuf], cache: &Path) -> Vec<PathBuf> {
+fn usage_lock_paths(roots: &[PathBuf], cache: &Path) -> Vec<PathBuf> {
     let mut keys: Vec<_> = roots
         .iter()
         .map(|root| {
@@ -111,7 +115,8 @@ pub fn usage_lock_paths(roots: &[PathBuf], cache: &Path) -> Vec<PathBuf> {
     keys
 }
 
-pub fn lock_collection(path: &Path, snapshot: &VlieDatabase) -> std::io::Result<File> {
+/// Wait for the lock file at `path`, as [`Permits::hold`] waits.
+fn lock_collection(path: &Path, snapshot: &VlieDatabase) -> std::io::Result<File> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

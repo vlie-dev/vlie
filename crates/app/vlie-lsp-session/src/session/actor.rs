@@ -23,6 +23,7 @@ use vlie_workspace_writes::write::UnsavedBuffer;
 
 use crate::router::Router;
 use crate::server::{ServerState, WorkspaceData};
+use vlie_lsp_editor_state::read_selection::{DiskSavedFileReader, SavedFileReader};
 use vlie_lsp_scheduling::session_error::SessionError;
 use vlie_lsp_workspace_indexing::WorkspaceSharing;
 
@@ -32,32 +33,28 @@ type Turn = Box<dyn FnOnce(&mut Option<WorkspaceData>, &mut Option<(u64, u64, u6
 
 struct BufferSnapshot {
     reader: vlie_vfs::DiskReader,
+    saved_reader: Arc<dyn SavedFileReader>,
     texts: Vec<(u64, PathBuf, Arc<str>, vlie_core::ContentHash)>,
     sessions: FxHashMap<u64, String>,
     open: Vec<vlie_lsp_editor_state::versioned_edits::OpenBuffer>,
-    #[cfg(feature = "test-utils")]
-    disk_reads: std::sync::atomic::AtomicUsize,
 }
 
 impl BufferSnapshot {
-    fn new(workspace: &WorkspaceData) -> Self {
+    fn new(workspace: &WorkspaceData, saved_reader: Arc<dyn SavedFileReader>) -> Self {
         let sessions = workspace.session_names();
         let open = workspace.commit_buffers_named(&sessions);
         Self {
             reader: workspace.vfs.disk_reader(),
+            saved_reader,
             texts: workspace.overlays.snapshot(),
             sessions,
             open,
-            #[cfg(feature = "test-utils")]
-            disk_reads: Default::default(),
         }
     }
 
     /// Hash of the saved text, or `None` when it cannot be compared.
     fn saved_hash(&self, path: &Path) -> Option<vlie_core::ContentHash> {
-        #[cfg(feature = "test-utils")]
-        self.disk_reads.fetch_add(1, Ordering::Relaxed);
-        match self.reader.read(path) {
+        match self.saved_reader.read_saved(&self.reader, path) {
             Ok(vlie_vfs::DiskRead::Loaded {
                 hash,
                 undecodable: None,
@@ -83,35 +80,13 @@ impl BufferSnapshot {
 
 /// Owns the sole writable workspace data and receives serialized turns.
 pub struct WorkspaceActor {
-    turns: mpsc::Sender<Turn>,
+    turns: Mutex<Option<mpsc::Sender<Turn>>>,
     host: Option<Arc<vlie_lsp_memory::host_link::HostLink>>,
     scheduler: Option<Scheduler>,
     sharing: Option<WorkspaceSharing>,
+    saved_reader: Arc<dyn SavedFileReader>,
     buffers: Arc<Mutex<Option<Arc<BufferSnapshot>>>>,
     commits: Mutex<()>,
-}
-
-#[cfg(feature = "test-utils")]
-impl WorkspaceActor {
-    /// Replace the writer channel with a closed one to exercise transport failure.
-    pub fn close_writer_for_test(&mut self) {
-        let (turns, receiver) = mpsc::channel();
-        drop(receiver);
-        self.turns = turns;
-    }
-
-    /// Disk reads made by inspectors of the latest published buffer snapshot.
-    pub fn buffer_disk_reads(&self) -> usize {
-        self.buffers
-            .lock()
-            .as_ref()
-            .map_or(0, |snapshot| snapshot.disk_reads.load(Ordering::Relaxed))
-    }
-
-    /// Whether a commit permit prevents another owner from entering.
-    pub fn commit_is_held(&self) -> bool {
-        self.commits.try_lock().is_none()
-    }
 }
 
 impl WorkspaceActor {
@@ -120,7 +95,15 @@ impl WorkspaceActor {
     /// # Errors
     /// Returns an error if its thread cannot start.
     pub fn new() -> io::Result<Arc<Self>> {
-        Self::start(None, None)
+        Self::start(None, None, Arc::new(DiskSavedFileReader))
+    }
+
+    /// Start a private workspace writer reading saved buffers through `saved_reader`.
+    ///
+    /// # Errors
+    /// Returns an error if its thread cannot start.
+    pub fn with_saved_reader(saved_reader: Arc<dyn SavedFileReader>) -> io::Result<Arc<Self>> {
+        Self::start(None, None, saved_reader)
     }
 
     /// Start a daemon-hosted writer wired to the daemon's content interner.
@@ -131,7 +114,14 @@ impl WorkspaceActor {
         link: Arc<vlie_lsp_memory::host_link::HostLink>,
         sharing: WorkspaceSharing,
     ) -> io::Result<Arc<Self>> {
-        Self::start(Some(link), Some(sharing))
+        Self::start(Some(link), Some(sharing), Arc::new(DiskSavedFileReader))
+    }
+
+    /// Stop the writer loop after its current turn, releasing snapshots,
+    /// published buffer state, and sibling partitions so subsequent turns fail
+    /// as [`SessionError::Closed`]. Called only by transport teardown.
+    pub(crate) fn shutdown(&self) {
+        drop(self.turns.lock().take());
     }
 
     /// The memory link of this workspace, if daemon-hosted.
@@ -142,9 +132,12 @@ impl WorkspaceActor {
     fn start(
         host: Option<Arc<vlie_lsp_memory::host_link::HostLink>>,
         sharing: Option<WorkspaceSharing>,
+        saved_reader: Arc<dyn SavedFileReader>,
     ) -> io::Result<Arc<Self>> {
         let (turns, receiver) = mpsc::channel::<Turn>();
         let sharing_for_thread = sharing.clone();
+        let buffers: Arc<Mutex<Option<Arc<BufferSnapshot>>>> = Arc::default();
+        let buffers_for_thread = Arc::clone(&buffers);
         std::thread::Builder::new()
             .name("vlie-workspace".into())
             .stack_size(vlie_runtime::depth::stack_size())
@@ -154,6 +147,8 @@ impl WorkspaceActor {
                 while let Ok(turn) = receiver.recv() {
                     turn(&mut workspace, &mut last_snapshot);
                 }
+                drop(receiver);
+                *buffers_for_thread.lock() = None;
                 if let Some(mut workspace) = workspace {
                     use salsa::Database as _;
                     // Drop queued snapshots before cancelling claimed ones.
@@ -177,11 +172,12 @@ impl WorkspaceActor {
                 }
             })?;
         Ok(Arc::new(Self {
-            turns,
+            turns: Mutex::new(Some(turns)),
             host,
             scheduler: Scheduler::current().map(|(scheduler, _)| scheduler),
             sharing,
-            buffers: Arc::default(),
+            saved_reader,
+            buffers,
             commits: Mutex::default(),
         }))
     }
@@ -249,6 +245,7 @@ impl WorkspaceActor {
     ) -> Result<R, SessionError> {
         let (sender, receiver) = mpsc::sync_channel(1);
         let buffers = self.buffers.clone();
+        let saved_reader = self.saved_reader.clone();
         let host = self.host.clone();
         let sharing = self.sharing.clone();
         let runtime = tokio::runtime::Handle::try_current().ok();
@@ -263,61 +260,62 @@ impl WorkspaceActor {
                 .map(|scheduler| (scheduler, Lane::Interactive))
         });
         let tasks = vlie_runtime::context::carry_tasks();
-        self.turns
-            .send(Box::new(move |workspace, last_snapshot| {
-                let _background = background();
-                let _request = crate::concurrency::enter_request(cancellation);
-                let _scheduler = scheduler.map(|(scheduler, lane)| scheduler.enter(lane));
-                let _tasks = tasks();
-                let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
-                let _context = context.map(|context| context.enter());
-                let mut router = router.lock();
-                let mut parked = workspace.take();
-                if let Some(data) = parked.as_mut() {
-                    std::mem::swap(data, &mut router.state_mut().workspace);
+        let tx = self.turns.lock().clone().ok_or(SessionError::Closed)?;
+        tx.send(Box::new(move |workspace, last_snapshot| {
+            let _background = background();
+            let _request = crate::concurrency::enter_request(cancellation);
+            let _scheduler = scheduler.map(|(scheduler, lane)| scheduler.enter(lane));
+            let _tasks = tasks();
+            let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
+            let _context = context.map(|context| context.enter());
+            let mut router = router.lock();
+            let mut parked = workspace.take();
+            if let Some(data) = parked.as_mut() {
+                std::mem::swap(data, &mut router.state_mut().workspace);
+            }
+            if router.state().workspace.host.is_none()
+                && let Some(host) = host
+            {
+                router.state_mut().join_host(host);
+            }
+            if router.state().workspace.sharing.is_none()
+                && let Some(sharing) = sharing
+            {
+                router.state_mut().workspace.sharing = Some(sharing);
+            }
+            router.state_mut().register_connection();
+            router.state_mut().remap_open_documents();
+            let before = router.state().workspace.db.availability();
+            let mutations = router.state().workspace.db_mutations;
+            // The data is returned to the writer before forwarding the
+            // unwind to the transport's isolation boundary.
+            let result = vlie_runtime::isolation::catch(AssertUnwindSafe(|| work(&mut router)));
+            if result.is_ok() {
+                router.state_mut().notify_peers(before, mutations);
+            }
+            *workspace = Some(match parked {
+                Some(mut data) => {
+                    std::mem::swap(&mut data, &mut router.state_mut().workspace);
+                    data
                 }
-                if router.state().workspace.host.is_none()
-                    && let Some(host) = host
-                {
-                    router.state_mut().join_host(host);
+                None => std::mem::take(&mut router.state_mut().workspace),
+            });
+            if let Some(workspace) = workspace.as_ref() {
+                let version = (
+                    workspace.overlays.sequence(),
+                    workspace.clients_generation,
+                    workspace.rebuilds.reloads(),
+                );
+                if *last_snapshot != Some(version) {
+                    let snapshot = Arc::new(BufferSnapshot::new(workspace, saved_reader));
+                    *buffers.lock() = Some(snapshot);
+                    *last_snapshot = Some(version);
                 }
-                if router.state().workspace.sharing.is_none()
-                    && let Some(sharing) = sharing
-                {
-                    router.state_mut().workspace.sharing = Some(sharing);
-                }
-                router.state_mut().register_connection();
-                router.state_mut().remap_open_documents();
-                let before = router.state().workspace.db.availability();
-                let mutations = router.state().workspace.db_mutations;
-                // The data is returned to the writer before forwarding the
-                // unwind to the transport's isolation boundary.
-                let result = vlie_runtime::isolation::catch(AssertUnwindSafe(|| work(&mut router)));
-                if result.is_ok() {
-                    router.state_mut().notify_peers(before, mutations);
-                }
-                *workspace = Some(match parked {
-                    Some(mut data) => {
-                        std::mem::swap(&mut data, &mut router.state_mut().workspace);
-                        data
-                    }
-                    None => std::mem::take(&mut router.state_mut().workspace),
-                });
-                if let Some(workspace) = workspace.as_ref() {
-                    let version = (
-                        workspace.overlays.sequence(),
-                        workspace.clients_generation,
-                        workspace.rebuilds.reloads(),
-                    );
-                    if *last_snapshot != Some(version) {
-                        let snapshot = Arc::new(BufferSnapshot::new(workspace));
-                        *buffers.lock() = Some(snapshot);
-                        *last_snapshot = Some(version);
-                    }
-                }
-                drop(sender.send(result));
-            }))
-            .map_err(|_| SessionError::Closed)?;
+            }
+            drop(sender.send(result));
+        }))
+        .map_err(|_| SessionError::Closed)?;
+        drop(tx);
         receiver
             .recv()
             .map_err(|_| SessionError::Closed)
@@ -333,6 +331,7 @@ pub struct SessionRouter {
 }
 
 impl SessionRouter {
+    /// Wrap `router` so its handler turns serialize on its attached or `private` actor.
     pub fn new(router: Router<ServerState>, private: Arc<WorkspaceActor>) -> Self {
         let private = if router.state().session_endpoint.is_none() {
             Some(private)
@@ -357,13 +356,16 @@ impl SessionRouter {
     }
 }
 
+/// Future returned by a dispatched router request handler.
 pub type ResponseFuture = <Router<ServerState> as Service<AnyRequest>>::Future;
 
 /// The writer admits the whole handler only once the file-operation
 /// notification preceding it has settled. A handler can read file ids and
 /// URIs synchronously, before it asks the executor for a snapshot.
 pub enum Dispatch {
+    /// The handler ran immediately on the writer and produced its response future.
     Ready(ResponseFuture),
+    /// The handler waits for an in-flight file-operation stage to finish first.
     Waiting(vlie_lsp_disk_changes::OperationWait, AnyRequest),
 }
 
@@ -486,6 +488,9 @@ impl Drop for SessionRouter {
             let _ = actor.turn(self.router.clone(), |router| {
                 router.state_mut().disconnect_connection();
             });
+        }
+        if let Some(private) = self.private.take() {
+            private.shutdown();
         }
     }
 }

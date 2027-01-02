@@ -188,6 +188,7 @@ impl ServerState {
         apply_vfs_changes(&mut self.workspace.db, &changes);
     }
 
+    /// The unsaved overlay text held for `file`, if any editor keeps it open.
     pub fn overlay_text(&mut self, file: FileId) -> Option<Arc<str>> {
         self.workspace
             .vfs
@@ -201,6 +202,7 @@ impl ServerState {
         self.open.get(&path).map(|doc| doc.file)
     }
 
+    /// Admit a `textDocument/didOpen` notification and record its connection overlay.
     pub fn did_open(&mut self, params: DidOpenTextDocumentParams) {
         let document = params.text_document;
         let Some(path) = uri::to_path(&document.uri) else {

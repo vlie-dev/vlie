@@ -424,10 +424,11 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 - tests: [crates/frontend/vlie-library-index/src/prefetch.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_prefetch.rs,
   tests/crates/vlie-binary-library-tests/tests/it/library_prefetch_workers.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/uri_mapper.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_classpath_cache.rs,
-  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs]
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/classpath.rs]
 
 Classpath prefetch MUST be capped at `min(4, jobs)` workers, so a run
 pinned to `--jobs 1` does not acquire four more workers. A session with

@@ -9,7 +9,7 @@
 //! through the loopback, holding none. The main loop answers after the write
 //! that cancelled the run, so the ask never adds to the snapshots that write
 //! waited on. It hands over a snapshot of its current revision only when the
-//! run's [`Reruns`](vlie_lsp_scheduling::revisions::Reruns) let it go on after the changes since the last one, and
+//! run's [`Reruns`] let it go on after the changes since the last one, and
 //! it hands it over through the snapshot guard's claim (REQ-8796). The run
 //! keeps its background permit across the snapshots it takes (REQ-1300). A
 //! reload or storage rebuild refuses every ask, because the work can
@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
-use vlie_salsa::VlieDatabase;
+use vlie_salsa::{Db as _, VlieDatabase};
 
 use super::{CancelHandle, Lease, Run, Work, unwound};
 use vlie_lsp_protocol::bridge::Client;
@@ -40,8 +40,8 @@ pub struct Resume {
 }
 
 impl Resume {
-    /// Asks the originating connection for a run of revision `started` that goes on
-    /// as `reruns` allow.
+    /// Asks the originating connection for a run of revision `started` that
+    /// goes on as `reruns` allow.
     pub fn new(
         client: Client,
         workspace: Arc<()>,
@@ -77,10 +77,7 @@ impl Resume {
         let wanted = SnapshotRequest {
             workspace: self.workspace.clone(),
             answer: Box::new(move |access| {
-                // A run that stopped waiting takes no snapshot.
-                if !sender.is_closed() {
-                    let _ = sender.send(answer(access));
-                }
+                let _ = sender.send(answer(access));
             }),
         };
         self.client.emit(wanted).ok()?;
@@ -90,8 +87,11 @@ impl Resume {
 
 /// The snapshot inputs available at one admitted writer turn.
 pub struct SnapshotAccess<'a> {
+    /// The writer's database.
     pub db: &'a VlieDatabase,
+    /// The guard every snapshot is handed over through.
     pub guard: &'a mut SnapshotGuard,
+    /// The revision `db` is at.
     pub version: SnapshotVersion,
 }
 
@@ -198,13 +198,13 @@ impl Snapshots {
         let resume = self.resume.as_ref()?;
         let started = resume.latest();
         resume
-            .ask(move |state| state.version.has_inputs_of(started))?
+            .ask(move |access| access.version.has_inputs_of(started))?
             .then_some(started)
     }
 
-    /// Whether a write cancelled the revision of the last snapshot the run
-    /// took, which tells a propagated panic the write caused from one a
-    /// panicking query caused.
+    /// Whether a write or a stale lazy load cancelled the revision of the
+    /// last snapshot the run took, which tells a propagated panic either
+    /// caused from one a panicking query caused.
     pub fn revision_moved(&self) -> bool {
         if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
             return true;
@@ -216,10 +216,11 @@ impl Snapshots {
             return false;
         };
         // Every write counts itself before it cancels the revision, and the
-        // main loop answers after the write.
+        // main loop answers after the write. A stale load marks the revision
+        // it happened in, which the writer's own handle sees.
         let since = resume.latest();
         resume
-            .ask(move |state| state.version != since)
+            .ask(move |access| access.version != since || access.db.has_stale_load())
             .unwrap_or(true)
     }
 }
@@ -238,8 +239,7 @@ pub fn grant(
     if !current.same_storage(started) || !current.permits(started, reruns, StartKind::Rerun) {
         return None;
     }
-    let latest = access.version;
-    Some((claim(access, cancel)?, latest))
+    Some((claim(access, cancel)?, current))
 }
 
 /// A snapshot of the current writer revision, claimed through the guard, or
@@ -252,7 +252,7 @@ fn claim(access: SnapshotAccess<'_>, cancel: Option<&CancelHandle>) -> Option<Cl
     let snapshot = db.clone();
     let claim = guard.hand_off(snapshot);
     if let Some(cancel) = cancel {
-        cancel.track_claim(claim.slot());
+        cancel.track_claim(&claim);
     }
     Some(claim)
 }

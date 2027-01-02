@@ -23,6 +23,26 @@
 //! | `MemoryLibrarySourceReader` satisfies the `LibrarySourceReader` contract alongside `ZipLibrarySourceReader`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::library_source_reader_contract_holds_for_mock_and_zip_adapter` |
 //! | `MockEvalHost` satisfies the `EvalHost` contract alongside the daemon `ScriptHost`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::eval_host_contract_holds_for_mock_and_daemon_script_host` |
 //! | `InferenceWalk` satisfies the inference walk contract alongside `WorklistWalk`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/ports.rs::inference_walk_contract_holds_for_mock_and_real_worklist` |
+//! | `HeldModelCheck`, `CountingSavedFileReader`, and `MemoryObservationReader` satisfy their LSP port contracts alongside the disk adapters. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/lsp_ports.rs::model_check_contract_holds_for_disk_and_held_substitute` |
+//! | `MockWatchRuntime` satisfies the `WatchRuntime` contract alongside `SystemWatchRuntime`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/lsp_watch.rs::watch_runtime_contract_holds_for_system_and_mock` |
+//! | `CountingDebounceTimer` satisfies the `DebounceTimer` contract alongside `TokioDebounceTimer`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/lsp_delivery.rs::debounce_timer_contract_holds_for_tokio_and_counting_substitute` |
+//! | `HeldSourceScanner` satisfies the `SourceScanner` contract alongside `DiskSourceScanner`. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/lsp_indexing.rs::source_scanner_contract_holds_for_disk_and_held_substitute` |
+//! | `MockUsageStore` satisfies the `UsageStore` contract alongside `CheckoutUsageStore` and rolls back merge failures atomically. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9420 | `tests/it/usages.rs::usage_store_contract_holds_for_checkout_and_mock_substitute` |
+
+#[cfg(feature = "lsp")]
+pub mod lsp;
+#[cfg(feature = "lsp-delivery")]
+pub mod lsp_delivery;
+#[cfg(feature = "lsp-indexing")]
+pub mod lsp_indexing;
+#[cfg(feature = "lsp-ports")]
+pub mod lsp_ports;
+#[cfg(feature = "lsp-watch")]
+pub mod lsp_watch;
+#[cfg(feature = "scheduling")]
+pub mod scheduling;
+#[cfg(feature = "usages")]
+pub mod usages;
 
 use std::io;
 use std::path::{Path, PathBuf};

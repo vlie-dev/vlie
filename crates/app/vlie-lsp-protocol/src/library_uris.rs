@@ -54,7 +54,7 @@ impl LibraryUris {
     }
 
     /// Whether library document locations can be named for the client.
-    pub fn locations_available(&self) -> bool {
+    pub(crate) fn locations_available(&self) -> bool {
         self.content || self.available.is_some_and(|available| available())
     }
 

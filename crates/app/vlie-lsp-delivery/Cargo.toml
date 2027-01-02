@@ -11,9 +11,6 @@ description = "LSP diagnostic batches, publication history, unsolicited feature 
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 tracing = { workspace = true }
 vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }

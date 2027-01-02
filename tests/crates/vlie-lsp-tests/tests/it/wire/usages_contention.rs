@@ -9,11 +9,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+use parking_lot::Mutex;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::oneshot;
 use vlie_core::ContentHash;
 use vlie_item_tree::persist::{CheckoutStore, StoreEntry};
+use vlie_lsp_execution::SnapshotRequest;
+use vlie_lsp_scheduling::revisions::SnapshotVersion;
 use vlie_vfs::ChangeKind;
 
 use super::Wire;
@@ -27,6 +30,35 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// its reports that way, and they still arrive once the client asked it to
 /// shut down, when it answers no other message.
 struct OnLoop(Box<dyn FnOnce(&mut ServerState) + Send>);
+
+/// The asks of the run that asked last, which are all of one revision. Only
+/// the collection and the shutdown flush ask the main loop here, because the
+/// client pulls its diagnostics.
+#[derive(Default)]
+struct Asks {
+    revision: SnapshotVersion,
+    answered: usize,
+}
+
+impl Asks {
+    /// The asks of a run that waits on the store with its first values: one
+    /// before it records its files, one for the snapshot it encodes the
+    /// values on, and one just before it writes them.
+    const WRITING: usize = 3;
+
+    fn answer(&mut self, state: &mut ServerState, request: SnapshotRequest) {
+        let revision = state.snapshot_version();
+        if revision != self.revision {
+            *self = Self {
+                revision,
+                answered: 0,
+            };
+        }
+        self.answered += 1;
+        let identity = state.workspace.rebuilds.identity();
+        request.deliver(&identity, state.snapshot_access());
+    }
+}
 
 /// What the main loop holds of one file when a message's turn comes.
 struct Look {
@@ -42,8 +74,6 @@ struct Look {
     attached: bool,
     /// The uses of `A.g` counted.
     uses: Option<u32>,
-    store: Arc<CheckoutStore>,
-    writing: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Look {
@@ -62,7 +92,7 @@ impl Look {
                     .all(|index| handle.has_table(index.table().bit()))
         });
         Look {
-            jobs: state.workspace.jobs.started("usage collection"),
+            jobs: vlie_lsp_tests::state::jobs_started(state, "usage collection"),
             idle: !state.workspace.usages.is_running() && !state.workspace.usages.is_pending(),
             text,
             entry: StoreEntry::of(&state.workspace.db, file),
@@ -71,27 +101,7 @@ impl Look {
                 let counts = stats.counts(&state.workspace.db);
                 counts.overall.get("A#g()").copied()
             }),
-            store: state.workspace.usages.first_store_for_test().0,
-            writing: Box::new(state.workspace.usages.writing_probe()),
         }
-    }
-
-    /// The content tables the store holds no value in for the file with
-    /// `text`.
-    fn missing(&self, text: &str) -> Vec<&'static str> {
-        let indexes = vlie_ide_workspace_indexes::content_indexes();
-        assert_eq!(indexes.len(), 7);
-        let entry = StoreEntry {
-            content_hash: ContentHash::of(text),
-            ..self.entry.clone()
-        };
-        let mask = vlie_item_tree::persist::present_masks(&self.store, &[entry], &indexes)[0];
-        indexes
-            .iter()
-            .map(|index| index.table())
-            .filter(|table| mask & table.bit() == 0)
-            .map(|table| table.name())
-            .collect()
     }
 }
 
@@ -121,6 +131,9 @@ struct Session {
     wire: Wire,
     /// Reaches the main loop.
     server: Client,
+    asks: Arc<Mutex<Asks>>,
+    /// The workspace store, which the server opened too.
+    store: Arc<CheckoutStore>,
     root: TempDir,
     kotlin: bool,
     version: i32,
@@ -138,10 +151,16 @@ impl Session {
         std::fs::write(name("B"), b).unwrap();
         std::fs::write(name("C"), CLASS_C).unwrap();
         let (sender, client) = oneshot::channel();
+        let asks = Arc::new(Mutex::new(Asks::default()));
+        let answering = asks.clone();
         let mut wire = super::serve(move |router| {
             let _ = sender.send(router.state().client.clone());
             router.event::<OnLoop>(|state, work| {
                 (work.0)(state);
+                std::ops::ControlFlow::Continue(())
+            });
+            router.event::<SnapshotRequest>(move |state, request| {
+                answering.lock().answer(state, request);
                 std::ops::ControlFlow::Continue(())
             });
         });
@@ -153,17 +172,48 @@ impl Session {
         }))
         .await;
         let server = client.await.expect("the server runs");
+        let store = vlie_item_tree::persist::open_workspace_store(
+            root.path(),
+            &vlie_ide_workspace_indexes::workspace_indexes(),
+        )
+        .expect("the workspace store");
         let mut session = Session {
             wire,
             server,
+            asks,
+            store,
             root,
             kotlin,
             version: 1,
             jobs: 0,
         };
         let look = session.settled("A").await;
-        assert_eq!(look.missing(a), Vec::<&str>::new());
+        assert_eq!(session.missing(&look, a), Vec::<&str>::new());
         session
+    }
+
+    /// The content tables the store holds no value in for the file of `look`
+    /// with `text`.
+    fn missing(&self, look: &Look, text: &str) -> Vec<&'static str> {
+        let indexes = vlie_ide_workspace_indexes::content_indexes();
+        assert_eq!(indexes.len(), 7);
+        let entry = StoreEntry {
+            content_hash: ContentHash::of(text),
+            ..look.entry.clone()
+        };
+        let mask = vlie_item_tree::persist::present_masks(&self.store, &[entry], &indexes)[0];
+        indexes
+            .iter()
+            .map(|index| index.table())
+            .filter(|table| mask & table.bit() == 0)
+            .map(|table| table.name())
+            .collect()
+    }
+
+    /// Whether a run waits to write its first values to the store, which the
+    /// test holds.
+    fn writing(&self) -> bool {
+        self.asks.lock().answered == Asks::WRITING
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -231,11 +281,13 @@ impl Session {
     async fn record(&self, name: &str, text: &str) {
         let path = self.path(name);
         let content = ContentHash::of(text);
+        let store = self.store.clone();
         self.on_loop(move |state| {
             let changed = state.workspace.vfs.lookup(&path).expect("a tracked file");
             let db = &state.workspace.db;
-            let (store, files) = state.workspace.usages.first_store_for_test();
-            let entries: Vec<StoreEntry> = files
+            let members = db.workspace_handle().expect("the indexed workspace");
+            let entries: Vec<StoreEntry> = members
+                .files(db)
                 .iter()
                 .filter_map(|&id| {
                     let mut entry = StoreEntry::of(db, db.lookup_file(id)?);
@@ -256,7 +308,7 @@ impl Session {
     async fn blocked(&mut self, name: &str) -> Look {
         let jobs = self.jobs;
         let look = self
-            .until(name, |look| look.jobs > jobs && (look.writing)())
+            .until(name, |look| look.jobs > jobs && self.writing())
             .await;
         assert!(!look.idle);
         self.jobs = look.jobs;
@@ -370,9 +422,9 @@ async fn an_edit_lands_while_the_collection_waits_on_the_store() {
     for kotlin in [false, true] {
         let mut session = Session::start(kotlin, &class_a(kotlin, 0), &class_b(kotlin, 0)).await;
         session.open("A", &class_a(kotlin, 0)).await;
-        let before = session.settled("A").await;
+        session.settled("A").await;
         session.record("A", &class_a(kotlin, 1)).await;
-        let held = Held::hold(&before.store);
+        let held = Held::hold(&session.store);
 
         // The saved text is new to the store, so the collection the save
         // starts has values to write.
@@ -394,13 +446,16 @@ async fn an_edit_lands_while_the_collection_waits_on_the_store() {
             .iter()
             .filter_map(|fold| fold["startLine"].as_u64());
         assert_eq!(lines.max(), Some(7), "{kotlin}: {folds}");
-        assert!((before.writing)(), "{kotlin}: the store is held");
+        assert!(session.writing(), "{kotlin}: the store is held");
 
         session.save("A", &class_a(kotlin, 2)).await;
         drop(held);
         let after = session.settled("A").await;
         assert_eq!(after.uses, Some(2), "{kotlin}");
-        assert_eq!(after.missing(&class_a(kotlin, 2)), Vec::<&str>::new());
+        assert_eq!(
+            session.missing(&after, &class_a(kotlin, 2)),
+            Vec::<&str>::new()
+        );
         assert!(after.attached, "{kotlin}");
     }
 }
@@ -420,10 +475,14 @@ async fn a_text_saved_again_is_stored_after_another_texts_late_write() {
         for collects in [true, false] {
             let case = format!("kotlin: {kotlin}, collects: {collects}");
             let before = session.look("A").await;
-            assert_eq!(before.missing(&first), Vec::<&str>::new(), "{case}");
+            assert_eq!(
+                session.missing(&before, &first),
+                Vec::<&str>::new(),
+                "{case}"
+            );
             assert!(before.attached, "{case}");
             session.record("A", &second).await;
-            let held = Held::hold(&before.store);
+            let held = Held::hold(&session.store);
 
             std::fs::write(session.path("A"), &second).unwrap();
             session.edit("A", &second).await;
@@ -446,10 +505,18 @@ async fn a_text_saved_again_is_stored_after_another_texts_late_write() {
                 session.shut_down().await;
             }
             // The late write did land.
-            assert_eq!(before.missing(&second), Vec::<&str>::new(), "{case}");
-            before.store.reclaim(Duration::ZERO).unwrap();
-            assert_eq!(before.missing(&first), Vec::<&str>::new(), "{case}");
-            assert_eq!(before.missing(&second).len(), 7, "{case}");
+            assert_eq!(
+                session.missing(&before, &second),
+                Vec::<&str>::new(),
+                "{case}"
+            );
+            session.store.reclaim(Duration::ZERO).unwrap();
+            assert_eq!(
+                session.missing(&before, &first),
+                Vec::<&str>::new(),
+                "{case}"
+            );
+            assert_eq!(session.missing(&before, &second).len(), 7, "{case}");
         }
     }
 }
@@ -472,7 +539,7 @@ async fn a_disk_change_during_the_last_write_is_collected() {
         assert_eq!(before.uses, Some(1), "{kotlin}");
         let reread = format!("{}// saved\n", class_a(kotlin, 0));
         session.record("A", &reread).await;
-        let held = Held::hold(&before.store);
+        let held = Held::hold(&session.store);
 
         // With no document open, the values of the text read back at the
         // close are the collection's only write. It declares what the last
@@ -481,13 +548,17 @@ async fn a_disk_change_during_the_last_write_is_collected() {
         session.close("A").await;
         session.blocked("A").await;
         session.change_on_disk("B", &changed).await;
-        assert!((before.writing)(), "{kotlin}: the store is held");
+        assert!(session.writing(), "{kotlin}: the store is held");
 
         // The run starts over, or the main loop starts another.
         drop(held);
         let after = session.until("B", |look| look.idle).await;
         assert_eq!(after.uses, None, "{kotlin}: the changed text's list");
-        assert_eq!(after.missing(&changed), Vec::<&str>::new(), "{kotlin}");
+        assert_eq!(
+            session.missing(&after, &changed),
+            Vec::<&str>::new(),
+            "{kotlin}"
+        );
         assert!(after.attached, "{kotlin}");
     }
 }
@@ -500,19 +571,22 @@ async fn a_disk_change_during_the_shutdown_write_is_stored() {
         let mut session = Session::start(kotlin, &class_a(kotlin, 0), &class_b(kotlin, 0)).await;
         let before = session.look("B").await;
         session.record("A", &class_a(kotlin, 1)).await;
-        let held = Held::hold(&before.store);
+        let held = Held::hold(&session.store);
 
         session.change_on_disk("A", &class_a(kotlin, 1)).await;
         session.ask_shutdown().await;
         // No collection runs, so the write is the flush's.
-        let flushing = session.until("B", |look| (look.writing)()).await;
+        let flushing = session.until("B", |_| session.writing()).await;
         assert!(flushing.idle, "{kotlin}");
         session.change_on_disk("B", &class_b(kotlin, 1)).await;
-        assert!((before.writing)(), "{kotlin}: the store is held");
+        assert!(session.writing(), "{kotlin}: the store is held");
 
         drop(held);
         session.shut_down().await;
-        assert_eq!(before.missing(&class_b(kotlin, 1)), Vec::<&str>::new());
+        assert_eq!(
+            session.missing(&before, &class_b(kotlin, 1)),
+            Vec::<&str>::new()
+        );
     }
 }
 
@@ -531,13 +605,13 @@ async fn a_live_deletion_releases_the_files_entries() {
         for (name, text) in texts {
             looks.push((session.look(name).await, text));
         }
-        let missing = || {
+        let missing = |session: &Session| {
             looks
                 .iter()
-                .map(|(look, text)| look.missing(text).len())
+                .map(|(look, text)| session.missing(look, text).len())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(missing(), [0; 3], "{kotlin}");
+        assert_eq!(missing(&session), [0; 3], "{kotlin}");
 
         session.edit("A", &class_a(kotlin, 1)).await;
         session.settled("A").await;
@@ -552,7 +626,7 @@ async fn a_live_deletion_releases_the_files_entries() {
         // The open starts a collection after the deletion.
         session.open("C", CLASS_C).await;
         session.settled("A").await;
-        looks[0].0.store.reclaim(Duration::ZERO).unwrap();
-        assert_eq!(missing(), [0, 7, 0], "{kotlin}");
+        session.store.reclaim(Duration::ZERO).unwrap();
+        assert_eq!(missing(&session), [0, 7, 0], "{kotlin}");
     }
 }

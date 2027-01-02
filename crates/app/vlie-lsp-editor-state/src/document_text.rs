@@ -41,10 +41,12 @@ pub fn text_changes(
         .collect()
 }
 
+/// Whether two texts are equal, without comparing one shared allocation.
 pub fn same_text(left: &Arc<str>, right: &Arc<str>) -> bool {
     Arc::ptr_eq(left, right) || left == right
 }
 
+/// The language a file is written in, by its extension.
 pub fn language_of(path: &Path) -> Language {
     match path.extension().and_then(|e| e.to_str()) {
         Some("java") => Language::Java,
@@ -54,6 +56,7 @@ pub fn language_of(path: &Path) -> Language {
     }
 }
 
+/// The kind of file the file table records for a source in `language`.
 pub fn file_language(language: Language) -> FileLanguage {
     match language {
         Language::Java => FileLanguage::Java,

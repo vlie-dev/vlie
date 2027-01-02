@@ -232,9 +232,12 @@ names, `"all"`, or other foreign-tool names.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
+- tests:
+  [tests/crates/vlie-lsp-delivery-tests/tests/it/configuration.rs,
+  tests/crates/vlie-lsp-delivery-tests/tests/it/descriptors.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_project_config.rs,
+  tests/crates/vlie-project-tests/tests/it/model_api/lint.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/config.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs,
   tests/crates/vlie-lsp-tests/tests/it/delivery.rs,
   tests/crates/vlie-tests/tests/it/baseline_cli.rs]
 
@@ -503,7 +506,7 @@ diagnostic it corresponds to or that it has none.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/diagnostics.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
@@ -592,7 +595,7 @@ warning, information or hint.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-diagnostics-tests/tests/it/model.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/diagnostics.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs]
 
 A user MUST be able to silence any diagnostic whose condition the
@@ -845,7 +848,7 @@ flicker.
 - verifier: person
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/configuration_diagnostics.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_delivery_configuration.rs,
+  tests/crates/vlie-lsp-delivery-tests/tests/it/configuration.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
   tests/crates/vlie-testsuite/tests/disabled_checks.rs,

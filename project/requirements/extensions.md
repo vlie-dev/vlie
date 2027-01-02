@@ -352,12 +352,13 @@ round trips to every query.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+- tests: [tests/crates/vlie-lsp-session-tests/tests/it/watch.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs,
-  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/scanner.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/session_watch.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
   tests/crates/vlie-tests/tests/it/trust_cli.rs,
   tests/crates/vlie-tests/tests/it/script_cli.rs,
@@ -980,11 +981,10 @@ on-type indentation handled by the server).
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs,
-  tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
-  tests/crates/vlie-tests/tests/it/lsp_process.rs,
+- tests: [tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   editors/vscode/test/integration/documents.test.ts,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/logging.rs,
   editors/vscode/test/manifest.test.ts]
 
 The extension MUST show everything the server writes to stderr in the
@@ -1583,8 +1583,9 @@ which one and why, instead of failing inside the plugin.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
+- tests: [tests/crates/vlie-lsp-protocol-tests/tests/it/uri_mapper.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs,
   tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
@@ -1627,8 +1628,9 @@ edited after the lock was written can't change what runs.
 - tests:
   [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
-  tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/uri_mapper.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs,
   tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
@@ -1977,9 +1979,14 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
-  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
+- tests: [tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/watch.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/config.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/native.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/session_watch.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/watchers.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_config_file_inputs.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,

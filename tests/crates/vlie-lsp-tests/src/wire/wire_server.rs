@@ -1,20 +1,49 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Run the server on a test wire with either an explicit budget or a scheduler.
+//! Run the server on a test wire with either a background budget or a scheduler.
 
+use std::future::Future;
+use std::time::Duration;
+
+use serde_json::Value;
 use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
-
 use vlie_lsp_protocol::router::Router;
 use vlie_lsp_session::server::ServerState;
 
-use super::{UsageCollectionRunning, Wire};
+use super::{PATIENCE, UsageCollectionRunning, Wire};
 
-impl Wire {
-    /// A client of the server `serve` runs, on its own thread as
-    /// `vlie lsp` runs it, with `extend` registering more handlers on its
-    /// router.
-    pub fn serve(extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static) -> Wire {
+/// Start the server at the other end of a [`Wire`].
+pub trait ServeWire: Sized {
+    /// A client of the server it runs, on its own thread as `vlie lsp`
+    /// runs it, with `extend` registering more handlers on its router.
+    fn serve(extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static) -> Self;
+
+    /// [`ServeWire::serve`], with `slots` permits for background requests
+    /// and jobs.
+    fn serve_with_background(
+        slots: usize,
+        extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
+    ) -> Self;
+
+    /// Serve test handlers on the same scheduler used by daemon sessions.
+    fn serve_with_scheduler(
+        scheduler: vlie_runtime::scheduler::Scheduler,
+        extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
+    ) -> Self;
+
+    /// Start a server future on the dedicated test runtime.
+    fn with_server<F, Fut>(serve: F) -> Self
+    where
+        F: FnOnce(tokio::io::DuplexStream) -> Fut + Send + 'static,
+        Fut: Future<Output = ()>;
+
+    /// Let index and usage refreshes settle before holding a snapshot.
+    fn wait_for_usage_collection(&mut self) -> impl Future<Output = ()>;
+}
+
+impl ServeWire for Wire {
+    fn serve(extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static) -> Wire {
         let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
         let scheduler = vlie_lsp_scheduling::priority::scheduler(vlie_analysis::Jobs::pool(
             jobs.threads().min(vlie_analysis::Jobs::auto().threads()),
@@ -23,20 +52,17 @@ impl Wire {
         Self::serve_with_scheduler(scheduler, extend)
     }
 
-    /// [`Wire::serve`], with `priority` sizing the background request pool.
-    pub fn serve_with_priority(
-        priority: &vlie_lsp_scheduling::priority::PriorityLayer,
+    fn serve_with_background(
+        slots: usize,
         extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
     ) -> Wire {
-        let slots = priority.budget().slots();
         let jobs = slots.max(vlie_analysis::Jobs::auto().threads());
         let scheduler =
             vlie_runtime::scheduler::Scheduler::new(jobs, slots).expect("a test scheduler");
         Self::serve_with_scheduler(scheduler, extend)
     }
 
-    /// Serve test handlers on the same scheduler used by daemon sessions.
-    pub fn serve_with_scheduler(
+    fn serve_with_scheduler(
         scheduler: vlie_runtime::scheduler::Scheduler,
         extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
     ) -> Wire {
@@ -58,11 +84,10 @@ impl Wire {
         })
     }
 
-    /// Start a server future on the dedicated test runtime.
-    pub fn with_server<F, Fut>(serve: F) -> Wire
+    fn with_server<F, Fut>(serve: F) -> Wire
     where
         F: FnOnce(tokio::io::DuplexStream) -> Fut + Send + 'static,
-        Fut: std::future::Future<Output = ()>,
+        Fut: Future<Output = ()>,
     {
         let (client_io, server_io) = tokio::io::duplex(1 << 20);
         let spawned = std::thread::Builder::new()
@@ -76,5 +101,22 @@ impl Wire {
             });
         assert!(spawned.is_ok(), "the server thread didn't start");
         Wire::over(client_io)
+    }
+
+    async fn wait_for_usage_collection(&mut self) {
+        tokio::time::timeout(PATIENCE, async {
+            loop {
+                self.send_request(-1, "test/usageCollectionRunning", Value::Null)
+                    .await;
+                let response = self.response(-1).await;
+                match response["result"].as_bool() {
+                    Some(false) => break,
+                    Some(true) => tokio::time::sleep(Duration::from_millis(5)).await,
+                    None => panic!("missing usage collection status: {response}"),
+                }
+            }
+        })
+        .await
+        .expect("usage collection settled");
     }
 }

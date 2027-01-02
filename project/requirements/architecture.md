@@ -97,11 +97,12 @@ only the already-materialized `SyntaxNode`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs,
   tests/crates/vlie-name-resolution-tests/tests/it/source_subtype_edges.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/uri_mapper.rs,
   tests/crates/vlie-ide-tests/tests/core/usages_tests.rs]
 
 Background indexing of files that are not open MUST NOT trigger a full
@@ -207,8 +208,9 @@ engine hosted by `vlied`.
   tests/crates/vlie-bench-harness-tests/tests/public_api/lsp_process_api.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_top_levels.rs,
   tests/crates/vlie-declaration-tests/tests/it/warm_types.rs,
-  tests/crates/vlie-lsp-tests/tests/it/idle_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_mapped_pages.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/idle.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/mapped_pages.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/idle.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The language server SHOULD use under 2 GB of resident memory, and a
@@ -369,8 +371,6 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlied-tests/tests/it/daemon_host_contract.rs,
   tests/crates/vlied-tests/tests/it/transport_listening.rs,
   tests/crates/vlied-tests/tests/it/daemon_reclaim_contract.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_host_relief.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   tests/crates/vlie-tests/tests/it/daemon/ends.rs,
   tests/crates/vlie-testsuite/tests/it/crate_graph.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
@@ -382,6 +382,10 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-ipc-tests/tests/it/address_and_token.rs,
   tests/crates/vlie-ipc-tests/tests/it/public_endpoint_handshake.rs,
   tests/crates/vlie-ipc-tests/tests/it/wire_public_frames.rs,
+  tests/crates/vlie-lsp-memory-tests/tests/it/host_link.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/uri.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/host_link.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/session.rs,
   crates/base/vlie-ipc/src/wire.rs,
   tests/crates/vlie-project-tests/tests/it/project_path_mapping_grammar.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/path_map.rs,
@@ -397,7 +401,6 @@ duplicate import resolution or cyclic optional features.
   tests/crates/vlie-workspace-tests/tests/it/workspace_freshness_inputs.rs,
   tests/crates/vlie-workspace-writes-tests/tests/confined_writer.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/freshness.rs,
-  tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs,
   tests/crates/vlied-tests/tests/it/transport_path_stream.rs,
   tests/crates/vlied-tests/tests/it/transport_paths_contract.rs,
   crates/app/vlied-output/src/output/path_translation.rs,

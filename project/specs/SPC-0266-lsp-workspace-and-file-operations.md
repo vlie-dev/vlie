@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-31
+revised: 2027-01-02
 states:
   [
     REQ-6951,
@@ -183,7 +183,12 @@ configuration across a daemon restart (SPC-0755).
   result IDs suppress publications) and sends
   `Cause::ConfigurationChanged` refreshes for diagnostics, semantic
   tokens, inlay hints, inline values and code lenses. A workspace reload
-  clears the cached folder configurations. Indexing installs each
+  clears the cached folder configurations, configured baseline paths,
+  and working sets. Reconciling `roots` updates retained folder
+  configurations, baseline paths, and installed `DiagnosticsConfig`
+  entries by canonical root identity across middle removals, tail
+  removals, and same-index root replacements, even when the trigger
+  predicate reports no file-level match. Indexing installs each
   workspace folder's configuration in workspace folder order, including
   when a canceled source scan installs no sources. A connection's own
   workspace lists its folders in client order. A shared one (`SPC-0755`)
@@ -211,11 +216,12 @@ configuration across a daemon restart (SPC-0755).
   first folder’s per-user trust decision each second in a background
   task, waking the main loop only when the installed extension trust
   differs. A changed decision reloads extensions in place, refreshes
-  configuration watchers and diagnostics, and warns once per folder and
-  session about skipped extensions (REQ-0792). Changing an extension
-  config file (such as `lombok.config` or its imported paths) reloads
-  `ExtensionConfigFiles`, updates watchers if imports changed, and
-  refreshes diagnostics.
+  configuration watchers and diagnostics, warns once per canonical
+  folder and session about skipped extensions (`REQ-0792`), and clears
+  that condition when no extensions remain skipped so a later revocation
+  warns again (`REQ-9823`). Changing an extension config file (such as
+  `lombok.config` or its imported paths) reloads `ExtensionConfigFiles`,
+  updates watchers if imports changed, and refreshes diagnostics.
 
 ### File watchers (`watch.rs::begin`, `watch_natively`, `spawn_background_scanner`)
 
@@ -277,16 +283,24 @@ configuration across a daemon restart (SPC-0755).
   the surviving connection rehomes native watching, the scanner and
   registration through a new workspace generation and indexing.
 - **Native fallback watcher**: `watch_natively` starts
-  `vlie_vfs::NativeWatcher::forwarding` over workspace roots and known
-  external build trees before indexing and during a client watch
-  handoff. It remains active for clients that lack or fail registration.
-  Within the workspace it excludes `.git` and `.vlie` except the
-  published model and explicitly covered inputs. External configuration
-  and build files are covered by non-recursive parent watches, using the
-  deepest existing ancestor for missing parent directories. The shared
-  input and configuration sets filter external sibling events. Physical
-  watch targets are recomputed when coverage changes or a freshness
-  check finds a newly available external build directory.
+  `vlie_vfs::NativeWatcher::forwarding_with_kind` through the
+  `WatchRuntime` port over workspace roots and known external build
+  trees before indexing and during a client watch handoff. It remains
+  active for clients that lack or fail registration. Within the
+  workspace it excludes `.git` and `.vlie` except the published model
+  and explicitly covered inputs, while preserving `ChangeKind::Deleted`
+  events for removed dot-named directories and symlinked external-import
+  or configuration ancestors. Both the exclusion and the patterns read a
+  path below its folder, so a folder that lies in a `.git`, `.vlie` or
+  `buildSrc` directory is watched as any other. Watch targets resolve
+  existing directory symlinks left-to-right before folding `.` and `..`
+  or appending missing tail segments, keeping final non-directory file
+  symlinks intact. External configuration and build files are covered by
+  non-recursive parent watches, using the deepest existing ancestor for
+  missing parent directories. The shared input and configuration sets
+  filter external sibling events. Physical watch targets are recomputed
+  when coverage changes or a freshness check finds a newly available
+  external build directory.
 - **Build inputs (`watch_inputs`, `REQ-1132`)**: Each freshness check
   returns the folder's `BuildInputs` (`SPC-0160`), even without a
   published model. They name files of any name and places outside the
@@ -301,16 +315,19 @@ configuration across a daemon restart (SPC-0755).
   the watch began is seen. A reported path triggers a check of every
   folder whose inputs it affects (`staleness::changed`): an input file,
   a directory that holds one, or a new build file or directory in a
-  build tree. Watched-file events and the `didCreate`, `didRename` and
-  `didDelete` file operations all go through it. `window::build_sync`
-  uses this same discovery to identify build inputs and retire its
-  prompt observations when an accepted check removes paths from
-  membership. The workspace holds the observations across native and
-  client watch reports and across reloads of live folders. Removing a
-  folder releases its observations and removes that folder from pending
-  check scopes. A disconnected editor loses its own checks. Live reports
-  enter new disk admission through their originating connections if
-  indexing advances the watch generation (SPC-0264).
+  build tree. A folder whose first check hasn't landed is checked for
+  every change below it, whether the watcher names the path as the
+  editor opened the folder or by its physical name. Watched-file events
+  and the `didCreate`, `didRename` and `didDelete` file operations all
+  go through it. `window::build_sync` uses this same discovery to
+  identify build inputs and retire its prompt observations when an
+  accepted check removes paths from membership. The workspace holds the
+  observations across native and client watch reports and across reloads
+  of live folders. Removing a folder releases its observations and
+  removes that folder from pending check scopes. A disconnected editor
+  loses its own checks. Live reports enter new disk admission through
+  their originating connections if indexing advances the watch
+  generation (SPC-0264).
 - **Watch before the walk (`REQ-8633`)**: `ServerState::index` calls
   `watch::begin` before it starts the source scan, so the native watcher
   and disk batcher run while `discover_workspace` and the file reads run
@@ -352,10 +369,8 @@ configuration across a daemon restart (SPC-0755).
   installed the classpath, `vlie_vfs::BackgroundScanner` over
   `vlie_workspace::discover_sources` of the workspace folders, feeding
   the disk sink `watch::begin` created, so it reports as new only the
-  files indexing would add, with a configurable pass interval,
-  discovery-walk cadence, and pass trigger
-  (`ServerState::set_scanner_interval`,
-  `ServerState::set_scanner_walk_every_n_cycles`,
+  files indexing would add, with a configurable discovery-walk cadence
+  and pass trigger (`ServerState::set_scanner_walk_every_n_cycles`,
   `ServerState::set_scan_trigger`, and `vlie_lsp::serve_with`),
   answering snapshot requests on the main loop from
   `state.vfs.snapshot_for_scanner()` (`REQ-1095`, `REQ-8259`). Events

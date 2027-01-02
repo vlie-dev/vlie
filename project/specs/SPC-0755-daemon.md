@@ -957,7 +957,9 @@ buffer snapshot and releases its lock before reading disk. It reads a
 physical file's saved text once, comparing every connection's buffer to
 that same decoded hash. Unreadable or undecodable disk text cannot
 establish that a buffer is saved. A connection's buffers go when it
-closes, so a lost language server leaves nothing behind.
+closes, detaching an endpoint clears its attached actor reference, and
+an exiting writer clears its published buffer snapshot so a lost
+language server leaves nothing behind.
 
 A language server that runs in a worker holds its own buffers. Before it
 reads the editor's first message, it opens a connection to its daemon
@@ -978,12 +980,14 @@ warning and serves its editor unregistered.
 
 A finite check uses selected overlays by default. With `--disk`, the
 editor's workspace owner prepares an independent revision containing
-saved text for diverging buffers, including all compilation views. Its
-own inputs remain unchanged. The answer records text provenance even
-when the check finds no diagnostics in a diverging file (`SPC-0760`,
-`REQ-0767`). Worker-run checks and watch batches query the parent daemon
-for divergent paths and report disk provenance. A worker that cannot
-obtain this provenance reports an error.
+saved text for diverging buffers, including all compilation views. No
+buffer, an empty one included, equals a saved text that is absent, over
+the file size limit or not decodable in full. Its own inputs remain
+unchanged. The answer records text provenance even when the check finds
+no diagnostics in a diverging file (`SPC-0760`, `REQ-0767`). Worker-run
+checks and watch batches query the parent daemon for divergent paths and
+report disk provenance. A worker that cannot obtain this provenance
+reports an error.
 
 A finite check with `--overlay` loads a private disk-based workspace
 snapshot and applies the proposed text to that snapshot. Calls using

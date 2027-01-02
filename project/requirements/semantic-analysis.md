@@ -62,9 +62,9 @@ every `Schedule`.
 - revised: 2026-12-23
 - verification: static
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
+  tests/crates/vlie-lsp-delivery-tests/tests/it/batch.rs,
   tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/diagnostics.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs]
 
 `vlie check`, the LSP server, the MCP server and the workspace daemon
@@ -419,8 +419,8 @@ on the same input.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [tests/crates/vlie-analysis-tests/tests/it/driver_execution.rs,
-  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs]
+  tests/crates/vlie-lsp-execution-tests/tests/it/resuming.rs,
+  tests/crates/vlie-analysis-tests/tests/it/analysis_driver.rs]
 
 The analysis driver MUST support cancellation of an in-flight batch from
 its first version.
@@ -606,6 +606,7 @@ regardless of configuration.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-diagnostics-tests/tests/it/diagnostic_descriptor_macros.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/diagnostics.rs,
   crates/base/vlie-core/src/path.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
@@ -936,8 +937,10 @@ Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_semantic.rs]
+- tests:
+  [tests/crates/vlie-lsp-protocol-tests/tests/it/semantic_cache.rs,
+  tests/crates/vlie-lsp-tests/tests/it/semantic.rs,
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 The semantic token provider MUST answer
 `textDocument/semanticTokens/full/delta` with a delta against the token
@@ -1956,7 +1959,6 @@ comments or literals unhighlighted.
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs]
 
 When the analysis of one unit panics, the driver MUST report an
@@ -2011,8 +2013,6 @@ A stack overflow kills the process, so no error handler can contain it.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-workspace-tests/tests/it/workspace_api/changes.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/watched_files.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_ownership.rs,
   tests/crates/vlie-workspace-tests/tests/it/kotlin_compilations.rs,
@@ -2020,6 +2020,9 @@ A stack overflow kills the process, so no error handler can contain it.
   tests/crates/vlie-workspace-tests/tests/it/workspace_kmp_visibility.rs,
   crates/frontend/vlie-binary-archives/src/kotlin_project_structure.rs,
   tests/crates/vlie-binary-library-tests/tests/it/jar_integration.rs,
+  tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync_membership.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   tests/crates/vlie-tests/tests/it/kmp_metadata.rs]

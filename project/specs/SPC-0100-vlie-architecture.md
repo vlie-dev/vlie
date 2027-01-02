@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`, `sync`, `doctor`, `agent`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 69 test crates under `tests/crates/`                                                                                            |
+| Owning crates        | Workspace root `vlie` (`src/`), 180 member crates grouped under `crates/<group>/` (`base`, `syntax`, `workspace`, `frontend`, `infer`, `analysis`, `ide`, `ext`, `app`, `tools`), and 79 test crates under `tests/crates/`                                                                                            |
 
 ## Scope
 
@@ -180,6 +180,14 @@ in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 | `DiskStageSource`               | `vlie-vfs`                       | `DiskReader`                                                                                         | `MemoryDiskStageSource`     |
 | `WatchFactory` / `WatchBackend` | `vlie-vfs`                       | Native notify factory and watcher                                                                    | `MemoryWatchFactory`        |
 | `TransactionStorage`            | `vlie-workspace-writes`          | `NativeTransactionStorage`                                                                           | `ScriptedFault`             |
+| `ModelCheck`                    | `vlie-lsp-build-state`           | `DiskModelCheck` (`vlie-lsp-build-state`)                                                            | `HeldModelCheck`            |
+| `ObservationReader`             | `vlie-lsp-build-state`           | `DiskObservationReader` (`vlie-lsp-build-state`)                                                     | `MemoryObservationReader`   |
+| `SavedFileReader`               | `vlie-lsp-editor-state`          | `DiskSavedFileReader` (`vlie-lsp-editor-state`)                                                      | `CountingSavedFileReader`   |
+| `TextHasher`                    | `vlie-lsp-protocol`              | `DefaultTextHasher` (`vlie-lsp-protocol`)                                                            | Test `TextHasher` impls     |
+| `WatchRuntime`                  | `vlie-lsp-watch`                 | `SystemWatchRuntime` (`vlie-lsp-watch`)                                                              | `MockWatchRuntime`          |
+| `DebounceTimer`                 | `vlie-lsp-delivery`              | `TokioDebounceTimer` (`vlie-lsp-delivery`)                                                           | `CountingDebounceTimer`     |
+| `UsageStore`                    | `vlie-lsp-usage-collection`      | `CheckoutUsageStore` (`vlie-lsp-usage-collection`)                                                   | `MockUsageStore`            |
+| `SourceScanner`                 | `vlie-lsp-workspace-indexing`    | `DiskSourceScanner` (`vlie-lsp-workspace-indexing`)                                                  | `HeldSourceScanner`         |
 
 `ProcessRequest` describes inherited environment removals as well as
 additional variables. `ProcessRunner` supports optional piped input; the
@@ -193,10 +201,13 @@ inherited environment removal and override, and a failing child that
 returns before consuming its input. The probe is an executable in the
 companion test crate that reports its exit status through `ExitCode`.
 
-Paired contract tests in
-`tests/crates/vlie-test-mocks-tests/tests/it/ports.rs` and owner
-companion test crates exercise substitutes and production adapters
-against the same trait contract. Automated checks in
+Paired contract tests in `tests/crates/vlie-test-mocks-tests/tests/it/`
+(`ports.rs`, `lsp_ports.rs`, `lsp_watch.rs`, `lsp_delivery.rs`,
+`lsp_indexing.rs`, and `usages.rs`) and owner companion test crates
+exercise substitutes and production adapters against the same trait
+contract. `tests/crates/vlie-test-mocks/src/lsp.rs` (`lsp::Wire`)
+provides the shared editor-end JSON-RPC wire substitute for
+language-server crates. Automated checks in
 `tests/crates/vlie-testsuite/tests/it/port_boundaries.rs` fail whenever
 a core crate links an outside-system adapter (`ureq`, `vlie-config`,
 `vlie-store` in `vlie-analysis*`, `gix-index` in `vlie-workspace`,
@@ -308,7 +319,7 @@ target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
 The workspace comprises root `vlie`, 180 member crates grouped in ten
-directories under `crates/<group>/`, and 69 test crates under
+directories under `crates/<group>/`, and 79 test crates under
 `tests/crates/`. A plain `cargo build` builds `vlie` and `vlied`
 together (`default-members`).
 
@@ -591,9 +602,19 @@ the companion test boundaries.
 | `vlie-inference-lowering-facts-tests`            | Isolated tests of lowering fact extraction and semantic type records.                                                 |
 | `vlie-inference-tests`                           | Public Java and Kotlin body inference, constraints, flow, attribution, and overload contract tests.                   |
 | `vlie-ipc-tests`                                 | Public local daemon endpoint and JSON-RPC framing tests.                                                              |
+| `vlie-lsp-build-state-tests`                     | Build-input observation, freshness, and folder sync contract tests.                                                   |
+| `vlie-lsp-delivery-tests`                        | Diagnostic batch, publication, refresh, and window request contract tests.                                            |
+| `vlie-lsp-disk-changes-tests`                    | Disk event admission, membership, and rescan contract tests.                                                          |
+| `vlie-lsp-editor-state-tests`                    | Editor buffer, overlay, read selection, and versioned edit contract tests.                                            |
+| `vlie-lsp-execution-tests`                       | Analysis start, resuming lease, and disk worker admission contract tests.                                             |
+| `vlie-lsp-memory-tests`                          | Idle reclamation, memory pressure, and host relief contract tests.                                                    |
+| `vlie-lsp-protocol-tests`                        | LSP transport, middleware, capability, and conversion contract tests.                                                 |
 | `vlie-lsp-scheduling-tests`                      | LSP scheduling, budgeting, snapshot, and cancellation contract tests.                                                 |
+| `vlie-lsp-session-tests`                         | LSP session actor, workspace lifecycle, and synchronization contract tests.                                           |
 | `vlie-lsp-tests`                                 | Language server protocol, session, diagnostics, and shared editor test fixtures.                                      |
+| `vlie-lsp-usage-collection-tests`                | Usage collection permit, turn, and writeback contract tests.                                                          |
 | `vlie-lsp-watch-tests`                           | LSP file-watch coverage planning contracts.                                                                           |
+| `vlie-lsp-workspace-indexing-tests`              | Workspace scan, checkout store, and publication contract tests.                                                       |
 | `vlie-mcp-tests`                                 | Model Context Protocol message and request isolation contract tests.                                                  |
 | `vlie-name-resolution-tests`                     | Name resolution, completion, constants, source indexing, and statement flow contract tests.                           |
 | `vlie-oracle-tests`                              | Conformance oracle CLI, compiler fixture parsing, verdict hashing, and type-record format tests.                      |
@@ -939,7 +960,7 @@ projects. The local benchmarks measure performance on other workspaces
 ### Workspace lints and Rust hygiene
 
 Every workspace crate (the root `vlie` package, all 180 crates grouped
-under `crates/`, and all 69 test crates under `tests/crates/`) inherits
+under `crates/`, and all 79 test crates under `tests/crates/`) inherits
 `[lints] workspace = true` from root `Cargo.toml`, with
 `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust
 hygiene rules at compile time (`REQ-6213`, verified by

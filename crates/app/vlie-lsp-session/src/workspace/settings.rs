@@ -9,9 +9,7 @@ use gen_lsp_types::{
 };
 use serde_json::Value;
 
-pub use vlie_lsp_protocol::settings::{
-    EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, settings_schema,
-};
+pub use vlie_lsp_protocol::settings::{EditorSettings, SyncMode, settings_schema};
 
 use crate::server::ServerState;
 use crate::uri;
@@ -61,7 +59,7 @@ fn register_configuration_changes(state: &mut ServerState) {
 }
 
 /// Ask the client for the `vlie` settings of each folder (REQ-9863).
-pub fn request_configuration(state: &mut ServerState) {
+pub(crate) fn request_configuration(state: &mut ServerState) {
     state.configuration_requests += 1;
     let request = state.configuration_requests;
     // Notification registration and configuration pull are independent

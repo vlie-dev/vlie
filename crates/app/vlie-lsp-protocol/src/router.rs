@@ -205,8 +205,10 @@ impl<St: Send + 'static> Router<St> {
 /// Why a message can't have its typed parameters.
 #[derive(Debug, thiserror::Error)]
 pub enum Undecodable {
+    /// The value doesn't have the shape of the type.
     #[error(transparent)]
     Shape(#[from] serde_json::Error),
+    /// A `uinteger` of the value is past the end of its range.
     #[error(transparent)]
     Range(#[from] uinteger::OutOfRange),
 }

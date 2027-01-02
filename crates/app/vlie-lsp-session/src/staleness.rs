@@ -11,7 +11,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use async_lsp::ErrorCode;
-use vlie_lsp_build_state::staleness::{Folder, check};
+use vlie_lsp_build_state::staleness::Folder;
 
 use crate::router::Router;
 use crate::server::ServerState;
@@ -33,19 +33,16 @@ pub fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
         checks = state.workspace.staleness.started(),
         "model freshness checks"
     );
-    #[cfg(feature = "test-utils")]
-    let running = state.workspace.staleness_running.clone();
+    let checker = state.workspace.model_check.clone();
     let checking = roots.clone();
     let checked = crate::executor::on_disk(
         state,
         &roots,
         move || {
-            let folders: Vec<_> = checking.into_iter().map(check).collect();
-            #[cfg(feature = "test-utils")]
-            if let Some(running) = running {
-                running();
-            }
-            folders
+            checking
+                .into_iter()
+                .map(|root| checker.check(root))
+                .collect()
         },
         move |state, folders| {
             install_checked(state, generation, folders);

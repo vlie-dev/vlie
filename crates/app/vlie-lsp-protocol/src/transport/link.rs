@@ -332,20 +332,6 @@ impl Link {
         };
         warning.frame().ok()
     }
-
-    /// Number of retained server-request answer channels, including any
-    /// abandoned ones that the next request must reclaim.
-    #[cfg(feature = "test-utils")]
-    pub fn waiting_count(&self) -> usize {
-        self.0.state.lock().waiting.len()
-    }
-
-    /// Number and encoded size of the queued frames.
-    #[cfg(feature = "test-utils")]
-    pub fn queued(&self) -> (usize, usize) {
-        let state = self.0.state.lock();
-        (state.queue.len(), state.bytes)
-    }
 }
 
 /// Where the main loop writes. All it sends are the responses to the client's requests, each

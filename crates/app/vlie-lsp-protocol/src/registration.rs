@@ -21,8 +21,9 @@ use serde_json::Value;
 use vlie_salsa::AvailabilityLevel;
 
 use crate::capabilities::CapabilityFilter;
-
 use crate::registration_features::{Feature, features};
+
+pub use crate::registration_features::{DIAGNOSTIC_IDENTIFIER, EXPLAIN_KIND};
 
 /// The first level at which the handler can produce a useful answer.
 /// Static clients can ask for progressive results before full registration.
@@ -72,7 +73,7 @@ pub fn minimum_execution_level(method: &str) -> AvailabilityLevel {
 }
 
 /// Whether the client registers `feature` dynamically.
-pub fn dynamic(filter: &CapabilityFilter, feature: &Feature) -> bool {
+fn dynamic(filter: &CapabilityFilter, feature: &Feature) -> bool {
     filter
         .negotiated()
         .registers_dynamically(feature.client_capability)

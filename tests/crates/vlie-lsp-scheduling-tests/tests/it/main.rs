@@ -7,5 +7,13 @@
 use vlie_test_support as _;
 
 mod budget;
+mod execution;
+mod jobs;
+mod priority;
+mod priority_scope;
+mod retry;
+mod revisions;
+mod session_error;
 mod snapshots;
 mod superseding;
+mod waiting;

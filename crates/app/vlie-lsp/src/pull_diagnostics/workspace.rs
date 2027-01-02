@@ -324,12 +324,6 @@ pub struct Pulled<'a> {
 }
 
 impl<'a> Pulled<'a> {
-    /// Number of items still waiting in the actual partial chunk buffer.
-    #[cfg(feature = "test-utils")]
-    pub fn pending_len(&self) -> usize {
-        self.items.len()
-    }
-
     /// Begin a workspace pull with the client's previous result IDs.
     pub fn new(
         client: &'a Client,
@@ -370,12 +364,13 @@ impl<'a> Pulled<'a> {
     /// none to report anymore, such as a build file whose model was synced.
     fn clear_unreported(&mut self) {
         let empty = FileReport::empty().result_id;
-        let gone: Vec<String> = self
+        let mut gone: Vec<String> = self
             .previous
             .iter()
             .filter(|(uri, held)| **held != empty && !self.reported.contains(*uri))
             .map(|(uri, _)| uri.clone())
             .collect();
+        gone.sort();
         for uri in gone {
             self.emit(Uri::from(uri.as_str()), None, FileReport::empty());
         }

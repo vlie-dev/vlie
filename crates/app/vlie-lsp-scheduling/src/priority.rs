@@ -29,7 +29,7 @@ use self::scope::with_background_pool;
 pub use self::scope::{carry_background, claim_background_pool};
 
 /// Whether a request with `method` runs in the background pool.
-pub fn is_background(method: &str) -> bool {
+fn is_background(method: &str) -> bool {
     matches!(
         method,
         "textDocument/diagnostic"
@@ -64,24 +64,6 @@ pub struct PriorityLayer {
 }
 
 impl PriorityLayer {
-    /// A test layer whose background pool holds `slots` permits.
-    #[cfg(feature = "test-utils")]
-    pub fn new(slots: usize) -> Self {
-        PriorityLayer {
-            budget: Budget::new(slots),
-        }
-    }
-
-    /// A pool sized for `jobs`: one permit for each worker beside a batch's
-    /// coordinator, `jobs - 1`, at most half the snapshot guard's limit of
-    /// 16 live database snapshots, and at least one.
-    #[cfg(feature = "test-utils")]
-    pub fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
-        PriorityLayer {
-            budget: Budget::for_jobs(jobs),
-        }
-    }
-
     /// Share the background admission budget of the analysis scheduler.
     pub fn shared(scheduler: &vlie_runtime::scheduler::Scheduler) -> Self {
         Self {

@@ -284,10 +284,19 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-inference-lowering-facts-tests", 61),
     ("vlie-inference-tests", 61),
     ("vlie-ipc-tests", 61),
+    ("vlie-lsp-build-state-tests", 61),
+    ("vlie-lsp-delivery-tests", 61),
     ("vlie-lsp-disk-changes", 61),
+    ("vlie-lsp-disk-changes-tests", 61),
+    ("vlie-lsp-editor-state-tests", 61),
+    ("vlie-lsp-execution-tests", 61),
+    ("vlie-lsp-memory-tests", 61),
+    ("vlie-lsp-protocol-tests", 61),
     ("vlie-lsp-scheduling-tests", 61),
+    ("vlie-lsp-usage-collection-tests", 61),
     ("vlie-lsp-watch-tests", 61),
     ("vlie-lsp-workspace-indexing", 61),
+    ("vlie-lsp-workspace-indexing-tests", 61),
     ("vlie-mcp-tests", 61),
     ("vlie-name-resolution-tests", 61),
     ("vlie-oracle-tests", 61),
@@ -322,8 +331,10 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-xtask-verify-tests", 61),
     // Layer 62.
     ("vlie-lsp-session", 62),
+    ("vlie-test-mocks", 62),
     // Layer 63.
     ("vlie-lsp", 63),
+    ("vlie-lsp-session-tests", 63),
     ("vlie-lsp-tests", 63),
     // Layer 64.
     ("vlied-edit-commands", 64),
@@ -331,7 +342,6 @@ const LAYERS: &[(&str, i8)] = &[
     // Layer 65.
     ("vlied-script-commands", 65),
     // Layer 66.
-    ("vlie-test-mocks", 66),
     ("vlied-engine", 66),
     // Layer 67.
     ("vlied", 67),

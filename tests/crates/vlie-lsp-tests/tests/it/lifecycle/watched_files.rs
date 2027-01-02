@@ -464,13 +464,13 @@ async fn changes_made_while_the_startup_scan_runs_apply_after_it_lands() {
     std::fs::write(&dep, "class Dep { static void ok() {} }\n").unwrap();
     std::fs::write(&gone, "class Gone {}\n").unwrap();
 
-    let hold = vlie_lsp::server::ScanHold::new();
+    let scanner = vlie_test_mocks::lsp_indexing::HeldSourceScanner::new();
     let mut client = initialize_with(
         json!({"rootUri": vlie_lsp::uri::from_path(workspace.path()).0}),
         {
-            let hold = hold.clone();
+            let scanner = std::sync::Arc::clone(&scanner);
             move |state| {
-                state.set_scan_hold(hold);
+                state.set_source_scanner(scanner);
                 state.set_scan_trigger(vlie_vfs::ScanTrigger::new());
                 state.set_disk_debouncer(vlie_vfs::Debouncer::new(
                     std::time::Duration::from_millis(20),
@@ -482,7 +482,7 @@ async fn changes_made_while_the_startup_scan_runs_apply_after_it_lands() {
         },
     )
     .await;
-    let waiting = hold.clone();
+    let waiting = std::sync::Arc::clone(&scanner);
     tokio::task::spawn_blocking(move || waiting.wait_until_held())
         .await
         .unwrap();
@@ -493,7 +493,7 @@ async fn changes_made_while_the_startup_scan_runs_apply_after_it_lands() {
     std::fs::remove_file(&gone).unwrap();
     // The debouncer reports within 200 ms.
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    hold.release();
+    scanner.release();
     client.indexed().await;
 
     let uri = vlie_lsp::uri::from_path(&user).0;

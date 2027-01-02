@@ -2,7 +2,7 @@
 id: SPC-0262
 artifact: spec
 status: live
-revised: 2026-12-30
+revised: 2027-01-02
 states:
   [
     REQ-9827,
@@ -161,7 +161,13 @@ flowchart LR
   `textDocument.diagnostic.markupMessageSupport`,
   `diagnostics::message::markdown_message` escapes template prose and
   wraps each interpolated argument in a CommonMark code span (stripping
-  surrounding single quotes from placeholders such as `'{0}'`). Push
+  surrounding single quotes from placeholders such as `'{0}'`). The
+  lines of an argument are joined with single spaces, because a blank
+  line would end the span, and an argument that begins and ends with a
+  space gets one more at each end, because a renderer strips one. An
+  empty argument, which no span can hold, and a placeholder without an
+  argument keep the template's quotes. The compilation names of an
+  ` [only in <comp>, ...]` suffix are escaped as template prose is. Push
   reports and pull clients without markup support carry plain-text
   messages. The capability filter renders the Markdown content of a
   diagnostic to plain text, including diagnostics listed in code
@@ -206,7 +212,7 @@ module is in the working set (`ServerState::file_in_working_set`,
   `related_documents: None`). A pull for a poisoned document answers
   `-32801 ContentModified` (`SPC-0260`, `REQ-9942`). When the URI does
   not name a workspace source file, the handler checks
-  `compilation_reports` for a matching module build descriptor.
+  `descriptor_reports` for a matching module build descriptor.
 - **`workspace/diagnostic` (`REQ-9856`, `REQ-9827`)**. The batch
   delivers open files first (active open file first, then other open
   files in workspace order) and closed files in workspace order, merging
@@ -230,13 +236,14 @@ module is in the working set (`ServerState::file_in_working_set`,
   slot is completed with an empty source report before later targets are
   emitted. A file one of whose views a change cancelled gets no report,
   since the pull then ends. Matching `previousResultIds` yield unchanged
-  reports. Clean files without a prior result are omitted. A file the
-  pull leaves out that has a prior nonempty result, such as a closed
-  file outside the working set, gets an empty report. A poisoned
-  document is reported like any other, from the text the server holds.
-  Build descriptors follow the sources. With a `partialResultToken`,
-  every 64 reports form a `WorkspaceDiagnosticReportPartialResult` sent
-  via `$/progress`. A final short chunk carries any remainder and the
+  reports. Clean files without a prior result are omitted. Files the
+  pull leaves out that have a prior nonempty result, such as closed
+  files outside the working set or deleted paths, receive empty full
+  reports in deterministic sorted URI order. A poisoned document is
+  reported like any other, from the text the server holds. Build
+  descriptors follow the sources. With a `partialResultToken`, every 64
+  reports form a `WorkspaceDiagnosticReportPartialResult` sent via
+  `$/progress`. A final short chunk carries any remainder and the
   response has an empty `items` list. The pull is server-cancellable
   whatever the client declares, so its batch takes no second round: a
   change answers it `-32802 ServerCancelled`, after any chunks it
@@ -272,15 +279,16 @@ module is in the working set (`ServerState::file_in_working_set`,
   for clients that support declaration-related refreshes. A duplicate
   open queues a comparison without replacing the prior baseline.
 - **Open files**. Document edits and disk changes debounce for 200 ms. A
-  single timer task per delivery session resets to the latest edit
-  generation and ends when the delivery state drops, so rapid edits do
-  not accumulate sleeping tasks. The current debounce, configuration
-  changes and save hooks submit open views to the driver on a snapshot,
-  which runs the stages of the current startup level, so no type, flow
-  or semantic finding is published before `FullSemantic`. The main loop
-  publishes open files before build descriptors, checks document
-  versions (`REQ-1302`), and suppresses matching result IDs
-  (`REQ-8805`). The version reaches clients that declare
+  single timer task per delivery session (spawned through the
+  `DebounceTimer` port) resets to the latest edit generation and ends
+  when the delivery state drops, so rapid edits do not accumulate
+  sleeping tasks. The current debounce, configuration changes and save
+  hooks submit open views to the driver on a snapshot, which runs the
+  stages of the current startup level, so no type, flow or semantic
+  finding is published before `FullSemantic`. The main loop publishes
+  open files before build descriptors, checks document versions
+  (`REQ-1302`), and suppresses matching result IDs (`REQ-8805`). The
+  version reaches clients that declare
   `textDocument.publishDiagnostics.versionSupport`; the server checks
   the version before publication for every push client.
 - **Poisoned documents (`REQ-9942`)**. Push delivery doesn't single out
@@ -347,8 +355,8 @@ module is in the working set (`ServerState::file_in_working_set`,
   schedules a publish of the open documents, which replaces that report
   with the merged one.
 - **Compilation-level diagnostics
-  (`diagnostics/descriptors.rs::compilation_reports`, `REQ-9997`,
-  `REQ-9907`)**: Position-less module diagnostics from
+  (`vlie-lsp-delivery/src/descriptors.rs`, `REQ-9997`, `REQ-9907`)**:
+  Position-less module diagnostics from
   `vlie_ide_diagnostic_reports::report_compilations` are delivered on
   each module's build descriptor (`pom.xml`, Gradle build file, or
   `.vlie/project.json`) with an empty range at `0:0`, at the level the
@@ -372,15 +380,19 @@ module is in the working set (`ServerState::file_in_working_set`,
   including a close and the ensuing closed-file recheck.
   `workspace/diagnostic` and `textDocument/diagnostic` include
   descriptor reports. Configuration advisories `J33061` and `J33062`
-  with no build descriptor are shown through `window/showMessage` once
-  per active fault in both delivery modes. `-Werror` (`J33002`) is
-  intentionally omitted because delivery does not evaluate
-  compilation-wide warning totals.
+  with no build descriptor are deduplicated by code and optional
+  arguments and shown through `window/showMessage` once per active fault
+  in both delivery modes. A baseline hides such an advisory when it
+  records it on the `.vlie/project.json` of the advisory's workspace
+  root, or of the first configured folder when the advisory is about no
+  single root (`REQ-1269`). `-Werror` (`J33002`) is intentionally
+  omitted because delivery does not evaluate compilation-wide warning
+  totals.
 - **Stale-model diagnostic (`staleness.rs`,
-  `diagnostics/descriptors.rs::descriptor_reports`, `REQ-1132`)**: A
-  disk-only freshness check (`SPC-0260`) computes each workspace
-  folder's `check_model` (`SPC-0160`) when indexing installs a scan,
-  when a path its build inputs cover changes, after complete watch
+  `vlie-lsp-delivery/src/descriptors.rs::descriptor_reports`,
+  `REQ-1132`)**: A disk-only freshness check (`SPC-0260`) computes each
+  workspace folder's `check_model` (`SPC-0160`) when indexing installs a
+  scan, when a path its build inputs cover changes, after complete watch
   coverage recovery (`SPC-0266`), and when a sync ends without
   reloading. The check canonicalizes the diagnostic anchor paths, so
   aliases share one identity. Delivery publishes `J33063` with an empty

@@ -13,6 +13,11 @@ revised: 2026-12-31
 - revised: 2026-12-31
 - verification: behavioural
 - tests: [crates/base/vlie-runtime/src/filesystem.rs,
+  tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-disk-changes-tests/tests/it/replay.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync_rescan.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace_replay.rs,
   tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
@@ -20,10 +25,7 @@ revised: 2026-12-31
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_replay.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
 
 While a file has an editor overlay, the VFS MUST ignore disk events for
@@ -79,8 +81,9 @@ without debouncing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
+- tests: [tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace_replay.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
@@ -89,8 +92,7 @@ without debouncing.
   tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_source_walk.rs,
-  tests/crates/vlie-workspace-tests/tests/it/changes.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
+  tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,
 dependency caches, or `.vlie/cache`, or files above the configured size
@@ -103,10 +105,11 @@ MUST match complete path components.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
+- tests:
+  [tests/crates/vlie-lsp-session-tests/tests/it/workspace_replay.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
-  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs]
 
 The VFS MUST NOT intern a file excluded by `.gitignore`, `.vlieignore`,
 or a configured exclusion glob.
@@ -156,11 +159,12 @@ the lexer.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+- tests: [tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
-  tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs]
+  tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
 
 A disk event whose content hash and authoritative undecodable-byte
 record equal the stored content MUST NOT bump a Salsa revision. The
@@ -177,6 +181,8 @@ application of a staged batch MUST use its staged reads.
   tests/crates/vlie-vfs-tests/tests/it/vfs_watcher_event_contract.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/native.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/scanner.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 The VFS MUST detect file changes that the editor client does not report,
@@ -294,10 +300,11 @@ Each source root MUST carry its own encoding and line-ending setting.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
+- tests:
+  [tests/crates/vlie-lsp-session-tests/tests/it/disk_sync_rescan.rs,
+  tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/pipeline.rs,
-  tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs]
+  tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
 
 The VFS change pipeline MUST NOT block an editor-originated change.
 
@@ -328,8 +335,10 @@ checkout cause no redundant work.
 - tests: [crates/base/vlie-runtime/src/filesystem.rs,
   tests/crates/vlie-runtime-tests/tests/it/windows_filesystem.rs,
   crates/base/vlie-runtime/src/filesystem/publish.rs,
+  tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync_membership.rs,
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
@@ -340,7 +349,6 @@ checkout cause no redundant work.
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_engine.rs,
   tests/crates/vlied-tests/tests/it/watch_output_engine.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs,
   tests/crates/vlied-tests/tests/confined_commands.rs]
 
 A change to a file on disk MUST propagate end to end to the
@@ -398,8 +406,10 @@ A warm restart MUST hit the cache instead of reparsing every file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs]
+- tests: [tests/crates/vlie-lsp-protocol-tests/tests/it/uri_mapper.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs,
+  tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/scan.rs]
 
 Server startup MUST load the cache, start the watcher, run the
 background scan, apply the initial changes, and signal readiness,
@@ -429,14 +439,16 @@ without the daemon, including while it waits for standard input.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
+- tests: [tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-disk-changes-tests/tests/it/membership.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/disk_sync_membership.rs,
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_source_walk.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
-  tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs]
+  tests/crates/vlie-tests/tests/it/smoke.rs]
 
 In watch mode, external file changes, additions, and deletions MUST
 update the workspace without a restart, indexing new files and removing
@@ -449,13 +461,13 @@ deleted ones.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-8254]
-- tests:
-  [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
+- tests: [tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace_replay.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
-  tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
+  tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs]
 
 Whenever the VFS reads a Java source file from disk, for the workspace
 scan, a watcher event, a created file or a closed editor buffer, it MUST
@@ -523,6 +535,8 @@ module's `-encoding` decides only how its Java files read.
   tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-core-tests/tests/undecodable.rs,
+  tests/crates/vlie-lsp-editor-state-tests/tests/it/document_text.rs,
+  tests/crates/vlie-lsp-editor-state-tests/tests/it/read_selection.rs,
   tests/crates/vlie-parser-tests/tests/it/edit_durability.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs]
 

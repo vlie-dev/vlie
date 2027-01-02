@@ -22,20 +22,21 @@ use vlie_vfs::FileLanguage;
 /// unclaimed catch-all membership), regardless of workspace-folder order.
 #[derive(Clone, Debug, Default)]
 pub struct WorkingSets {
-    roots: Vec<PathBuf>,
-    selections: Vec<vlie_workspace::WorkingSet>,
+    modules: ModuleWorkingSets,
+    /// Each root's bootstrapped file ownership, in the order of its roots.
     file_modules: Vec<vlie_workspace::RootModules>,
+    /// Each root's claims, which place a file created after bootstrap.
     layouts: Vec<vlie_workspace::SourceLayout>,
 }
 
 impl WorkingSets {
+    /// Forget every root, which restricts nothing until a scan installs
+    /// the roots again.
     pub fn clear(&mut self) {
-        self.roots.clear();
-        self.selections.clear();
-        self.file_modules.clear();
-        self.layouts.clear();
+        *self = Self::default();
     }
 
+    /// Install the selection of one workspace root and what its scan found.
     pub fn push(
         &mut self,
         root: PathBuf,
@@ -43,14 +44,16 @@ impl WorkingSets {
         file_modules: vlie_workspace::RootModules,
         layout: vlie_workspace::SourceLayout,
     ) {
-        self.roots.push(root);
-        self.selections.push(selection);
+        self.modules.roots.push(root);
+        self.modules.selections.push(selection);
         self.file_modules.push(file_modules);
         self.layouts.push(layout);
     }
 
+    /// The patterns in force, root by root.
     pub fn patterns(&self) -> Vec<String> {
-        self.selections
+        self.modules
+            .selections
             .iter()
             .flat_map(|selection| selection.patterns().iter().cloned())
             .collect()
@@ -59,12 +62,12 @@ impl WorkingSets {
     /// Lightweight snapshot of each root's module working-set selection for
     /// background diagnostic jobs (`REQ-9907`).
     pub fn module_selection(&self) -> ModuleWorkingSets {
-        ModuleWorkingSets {
-            roots: self.roots.clone(),
-            selections: self.selections.clone(),
-        }
+        self.modules.clone()
     }
 
+    /// Whether the working set of the deepest root that holds `path`
+    /// includes the module that owns `file`. A file under no root, or under
+    /// a root without a working set, is included.
     pub fn contains_file(
         &self,
         db: &VlieDatabase,
@@ -72,23 +75,9 @@ impl WorkingSets {
         path: &Path,
         language: FileLanguage,
     ) -> bool {
-        if self
-            .selections
-            .iter()
-            .all(vlie_workspace::WorkingSet::is_unrestricted)
-        {
-            return true;
-        }
-        let Some(owner) = vlie_sync_inputs::folder_holding(&self.roots, path) else {
+        let Some((index, selection)) = self.modules.restriction_at(path) else {
             return true;
         };
-        let Some(index) = self.roots.iter().position(|root| *root == owner) else {
-            return true;
-        };
-        let selection = &self.selections[index];
-        if selection.is_unrestricted() {
-            return true;
-        }
         if let Some(root_module) = self.file_modules[index].module_of(file) {
             return selection.includes_module(root_module);
         }
@@ -111,6 +100,7 @@ impl WorkingSets {
 #[derive(Clone, Debug, Default)]
 pub struct ModuleWorkingSets {
     roots: Vec<PathBuf>,
+    /// The selection of each root, in the order of `roots`.
     selections: Vec<vlie_workspace::WorkingSet>,
 }
 
@@ -118,24 +108,35 @@ impl ModuleWorkingSets {
     /// Whether compilation diagnostics for `module` (whose build descriptor is
     /// `descriptor`, when known) belong to the active working set.
     pub fn contains_module(&self, module: Option<&str>, descriptor: Option<&Path>) -> bool {
+        match descriptor {
+            Some(path) => self
+                .restriction_at(path)
+                .is_none_or(|(_, selection)| selection.includes_module(module)),
+            None => {
+                self.selections.is_empty()
+                    || self
+                        .selections
+                        .iter()
+                        .any(|selection| selection.includes_module(module))
+            }
+        }
+    }
+
+    /// The index and the selection of the deepest root that holds `path`,
+    /// or `None` when no working set restricts it.
+    fn restriction_at(&self, path: &Path) -> Option<(usize, &vlie_workspace::WorkingSet)> {
+        // Finding the root reads the disk, which an unrestricted workspace
+        // never needs.
         if self
             .selections
             .iter()
             .all(vlie_workspace::WorkingSet::is_unrestricted)
         {
-            return true;
+            return None;
         }
-        if let Some(path) = descriptor {
-            let Some(owner) = vlie_sync_inputs::folder_holding(&self.roots, path) else {
-                return true;
-            };
-            let Some(index) = self.roots.iter().position(|root| *root == owner) else {
-                return true;
-            };
-            return self.selections[index].includes_module(module);
-        }
-        self.selections
-            .iter()
-            .any(|selection| selection.includes_module(module))
+        let owner = vlie_sync_inputs::folder_holding(&self.roots, path)?;
+        let index = self.roots.iter().position(|root| *root == owner)?;
+        let selection = &self.selections[index];
+        (!selection.is_unrestricted()).then_some((index, selection))
     }
 }

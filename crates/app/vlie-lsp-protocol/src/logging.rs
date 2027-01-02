@@ -160,16 +160,16 @@ pub fn enable_json_fallback() {
 }
 
 /// The original details and human rendering of a failed client delivery.
-pub struct FallbackRecord<'a> {
-    pub level: tracing::Level,
-    pub target: &'a str,
-    pub message: &'a str,
-    pub human: std::fmt::Arguments<'a>,
+pub(crate) struct FallbackRecord<'a> {
+    pub(crate) level: tracing::Level,
+    pub(crate) target: &'a str,
+    pub(crate) message: &'a str,
+    pub(crate) human: std::fmt::Arguments<'a>,
 }
 
 /// Write a failed client delivery to stderr, even while inside the subscriber.
 /// A nested tracing event would reenter the subscriber or be suppressed.
-pub fn write_stderr(record: &FallbackRecord<'_>) {
+pub(crate) fn write_stderr(record: &FallbackRecord<'_>) {
     let FallbackRecord {
         level,
         target,
@@ -352,19 +352,4 @@ impl Visit for Fields {
             let _ = write!(self.rest, " {}={value:?}", field.name());
         }
     }
-}
-
-/// Observe whether a trace's session is registered, for lifecycle tests.
-#[cfg(feature = "test-utils")]
-pub fn session_is_attached(trace: &SharedTrace) -> bool {
-    SESSIONS
-        .lock()
-        .iter()
-        .any(|session| session.trace.is(trace))
-}
-
-/// Observe whether the registry lock can be acquired during a fallback write.
-#[cfg(feature = "test-utils")]
-pub fn session_registry_available(wait: std::time::Duration) -> bool {
-    SESSIONS.try_lock_for(wait).is_some()
 }

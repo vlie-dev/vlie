@@ -4,14 +4,18 @@
 //! Unwinding notification and event handlers, injected into the whole server
 //! (REQ-9942).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
+use parking_lot::Mutex;
+use salsa::EventKind;
 use serde_json::{Value, json};
+use vlie_lsp_tests::wire::ServeWire as _;
+use vlie_salsa::VlieDatabase;
 
 use super::Wire;
-use vlie_lsp_editor_state::poison::DocumentChange;
 
 const URI: &str = "file:///poison/A.java";
 const KOTLIN: &str = "file:///poison/B.kt";
@@ -25,17 +29,21 @@ fn source(uri: &str, name: &str) -> String {
     }
 }
 
-/// Unwinds an applied change whose text or URI asks for it.
-fn fault(change: DocumentChange, uri: &str, text: Option<&str>) {
+#[derive(Clone, Copy)]
+enum Fault {
+    Cancel,
+    Panic(&'static str),
+}
+
+fn fault_for(change: &'static str, uri: &str, text: Option<&str>) -> Option<Fault> {
     let marked = |marker: &str| text.is_some_and(|text| text.contains(marker));
     if marked("/*cancel*/") {
-        std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite));
+        Some(Fault::Cancel)
+    } else if marked("/*panic*/") || (change == "Close" && uri.contains("PanicClose")) {
+        Some(Fault::Panic(change))
+    } else {
+        None
     }
-    assert!(!marked("/*panic*/"), "{change:?} handler exploded");
-    assert!(
-        change != DocumentChange::Close || !uri.contains("PanicClose"),
-        "{change:?} handler exploded"
-    );
 }
 
 enum Marker {}
@@ -59,22 +67,72 @@ impl Request for IsOpen {
 struct Client {
     wire: Wire,
     id: i64,
+    pending_fault: Arc<Mutex<Option<Fault>>>,
 }
 
 impl Client {
     async fn start(capabilities: Value) -> Client {
-        let mut wire = super::serve(|router| {
-            router.state_mut().change_fault = Some(fault);
+        Self::start_with(capabilities, None).await
+    }
+
+    async fn start_with(capabilities: Value, indexed_path: Option<&str>) -> Client {
+        let pending_fault: Arc<Mutex<Option<Fault>>> = Arc::new(Mutex::new(None));
+        let hook_fault = Arc::clone(&pending_fault);
+        let indexed_path = indexed_path.map(str::to_owned);
+        let mut wire = super::serve(move |router| {
+            // Drive the untouched production `register_core` document handlers
+            // and inject faults via Salsa's write hook inside `change_document`.
+            let mut db = VlieDatabase::with_event_hook(move |event| {
+                if matches!(event.kind, EventKind::DidSetCancellationFlag)
+                    && let Some(fault) = hook_fault.lock().take()
+                {
+                    match fault {
+                        Fault::Cancel => {
+                            std::panic::resume_unwind(Box::new(salsa::Cancelled::PendingWrite));
+                        }
+                        Fault::Panic(change) => panic!("{change} handler exploded"),
+                    }
+                }
+            });
+            let state = router.state_mut();
+            let mut files = Vec::new();
+            if let Some(path) = indexed_path {
+                let id = state
+                    .workspace
+                    .vfs
+                    .intern_file(&path, vlie_vfs::FileLanguage::Java);
+                vlie_salsa::apply_vfs_changes(
+                    &mut db,
+                    &[vlie_salsa::VfsChange::create(
+                        id,
+                        "".into(),
+                        vlie_core::Language::Java,
+                        vlie_core::logical_path(std::path::Path::new(&path)),
+                        salsa::Durability::MEDIUM,
+                    )],
+                );
+                files.push(id);
+            }
+            let workspace = vlie_salsa::Workspace::new(&db, Arc::from(files));
+            db.set_workspace_handle(workspace);
+            state.workspace.db = db;
             router.request::<IsOpen, _>(|state, params| {
                 let open = params["uri"]
                     .as_str()
                     .is_some_and(|uri| state.open_file(&Uri(uri.to_owned())).is_some());
                 std::future::ready(Ok(open))
             });
-            // Answers whether no refresh waits, and then has a marker follow
-            // every refresh already sent.
+            // Takes every refresh that waits, and answers whether none did.
+            // Then a marker follows every refresh already sent.
             router.request::<Marker, _>(|state, _| {
-                let settled = !state.refresh.is_pending();
+                let view = vlie_lsp_delivery::refresh::RefreshView {
+                    db: &state.workspace.db,
+                    open: &state.open,
+                    client: &state.client,
+                    mode: state.delivery.mode(),
+                };
+                let settled =
+                    vlie_lsp_delivery::refresh::take_due(&mut state.refresh, &view).is_empty();
                 if settled {
                     let client = state.client.clone();
                     tokio::spawn(async move {
@@ -85,7 +143,17 @@ impl Client {
             });
         });
         wire.initialize_full(capabilities).await;
-        Client { wire, id: 0 }
+        wire.until(|m| {
+            m["method"] == "$/logTrace" && m["params"]["message"] == "indexing finished"
+        })
+        .await;
+        wire.wait_for_usage_collection().await;
+        wire.forget_seen();
+        Client {
+            wire,
+            id: 0,
+            pending_fault,
+        }
     }
 
     async fn request(&mut self, method: &str, params: Value) -> Value {
@@ -123,6 +191,11 @@ impl Client {
     }
 
     async fn open(&mut self, uri: &str, text: &str) {
+        let fault = fault_for("Open", uri, Some(text));
+        if fault.is_some() {
+            self.wire.wait_for_usage_collection().await;
+        }
+        *self.pending_fault.lock() = fault;
         let language = if uri.ends_with(".kt") {
             "kotlin"
         } else {
@@ -136,6 +209,11 @@ impl Client {
 
     /// Insert `text` at the start of the document.
     async fn insert(&mut self, uri: &str, text: &str) {
+        let fault = fault_for("Edit", uri, Some(text));
+        if fault.is_some() {
+            self.wire.wait_for_usage_collection().await;
+        }
+        *self.pending_fault.lock() = fault;
         let start = json!({"line": 0, "character": 0});
         self.wire
             .notify(
@@ -149,6 +227,11 @@ impl Client {
     }
 
     async fn close(&mut self, uri: &str) {
+        let fault = fault_for("Close", uri, None);
+        if fault.is_some() {
+            self.wire.wait_for_usage_collection().await;
+        }
+        *self.pending_fault.lock() = fault;
         self.wire
             .notify(
                 "textDocument/didClose",
@@ -265,7 +348,7 @@ async fn a_panicking_change_poisons_its_document_until_it_is_reopened() {
 /// REQ-9942: a panic in `didOpen` poisons its document.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_panicking_open_poisons_its_document() {
-    let mut client = Client::start(json!({})).await;
+    let mut client = Client::start_with(json!({}), Some("/poison/A.java")).await;
     client
         .open(URI, &format!("/*panic*/{}", source(URI, "value")))
         .await;
@@ -471,7 +554,11 @@ async fn an_unwinding_job_completion_event_keeps_the_server_alive() {
         });
     });
     wire.initialize_full(json!({})).await;
-    let mut client = Client { wire, id: 0 };
+    let mut client = Client {
+        wire,
+        id: 0,
+        pending_fault: Arc::new(Mutex::new(None)),
+    };
     client.open(URI, &source(URI, "value")).await;
 
     client.request("test/startJob", json!(true)).await;

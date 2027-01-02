@@ -117,22 +117,29 @@ packages = ["vlie-script-api-tests", "vlie-script-execution-tests", "vlie-script
 
 [[group]]
 name = "LSP scheduling and file watching"
-packages = ["vlie-lsp-scheduling-tests", "vlie-lsp-watch-tests"]
+packages = ["vlie-lsp-execution-tests", "vlie-lsp-memory-tests", "vlie-lsp-scheduling-tests", "vlie-lsp-watch-tests"]
+
+[[group]]
+name = "LSP editor, build and workspace state"
+packages = ["vlie-lsp-build-state-tests", "vlie-lsp-delivery-tests", "vlie-lsp-disk-changes-tests", "vlie-lsp-editor-state-tests", "vlie-lsp-usage-collection-tests", "vlie-lsp-workspace-indexing-tests"]
 
 [[group]]
 name = "LSP protocol and capabilities"
-package = "vlie-lsp-tests"
-modules = ["protocol_*", "scheduling_snapshot_slots"]
+packages = ["vlie-lsp-protocol-tests"]
+
+[[group]]
+name = "LSP session runtime"
+packages = ["vlie-lsp-session-tests"]
 
 [[group]]
 name = "LSP session state and delivery"
 package = "vlie-lsp-tests"
-modules = ["session*", "build_state", "delivery", "invalidation", "idle_public", "library_changes", "lifecycle", "server_public", "executor_reruns", "snapshot_guard", "window", "watch_public", "watch_registration_public", "@root"]
+modules = ["session*", "delivery", "invalidation", "lifecycle", "window", "@root"]
 
 [[group]]
 name = "LSP editor features"
 package = "vlie-lsp-tests"
-modules = ["handler_*", "conformance", "constructor_calls", "search", "semantic_tokens", "signature_help"]
+modules = ["actions", "assist", "colors", "commands", "completion*", "conformance", "constructor_calls", "debug", "file_ops", "formatting", "hierarchy", "inlay", "inline_values", "lenses", "library", "navigation", "notebooks", "pull_diagnostics*", "refactor_options", "rename", "resolve", "search", "semantic", "server_entry", "signature_help", "structure", "text_search"]
 
 [[group]]
 name = "LSP end-to-end wire contracts"

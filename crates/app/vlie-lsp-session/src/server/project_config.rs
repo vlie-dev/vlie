@@ -49,7 +49,7 @@ impl ServerState {
     }
 
     /// Configured `[lint].baseline` paths across all workspace folders.
-    pub fn configured_baseline_paths(&self) -> impl Iterator<Item = &Path> {
+    pub(crate) fn configured_baseline_paths(&self) -> impl Iterator<Item = &Path> {
         self.workspace
             .baseline_paths
             .iter()
@@ -170,8 +170,25 @@ impl ServerState {
                 && self.initialize_project_configs();
         }
         let mut changed = false;
+        if self.workspace.project_configs.len() > self.roots.len() {
+            self.internal_change();
+            self.before_db_mutation(Update::Configuration);
+            self.workspace.project_configs.truncate(self.roots.len());
+            self.workspace.baseline_paths.truncate(self.roots.len());
+            let mut configs = self.workspace.db.diagnostics_configs().to_vec();
+            configs.truncate(self.roots.len());
+            self.workspace.db.set_diagnostics_configs(configs);
+            changed = true;
+        }
         for index in 0..self.roots.len() {
-            if reaches(&self.roots[index]) {
+            let root_mismatch =
+                self.workspace
+                    .project_configs
+                    .get(index)
+                    .is_none_or(|(old_root, _)| {
+                        Vfs::canonical_path(old_root) != Vfs::canonical_path(&self.roots[index])
+                    });
+            if root_mismatch || reaches(&self.roots[index]) {
                 changed |= self.apply_project_config(index);
             }
         }
@@ -262,19 +279,21 @@ impl ServerState {
         } else {
             self.workspace.baseline_paths.push(baseline_path);
         }
+        let previous = self
+            .workspace
+            .project_configs
+            .get(index)
+            .filter(|(old_root, _)| Vfs::canonical_path(old_root) == canonical_root)
+            .map(|(_, config)| config);
         let existing = self
             .workspace
             .db
             .diagnostics_configs()
             .get(index)
+            .filter(|_| previous.is_some())
             .map(|(_, entry)| *entry);
         let baseline_changed =
             existing.is_none_or(|handle| handle.baseline(&self.workspace.db) != baseline);
-        let previous = self
-            .workspace
-            .project_configs
-            .get(index)
-            .map(|(_, config)| config);
         let path_lints = vlie_workspace::path_lints(&config, &root);
         let path_lints_changed =
             existing.is_some_and(|handle| handle.path_lints(&self.workspace.db) != &path_lints);
@@ -315,12 +334,15 @@ impl ServerState {
                     trusted.into(),
                 );
             self.workspace.watch.set_extension_trust(trusted);
+            let trust_key = format!("extension-trust:{}", canonical_root.display());
             if !skipped.is_empty() {
                 let notice = vlie_workspace_extensions::skipped_extensions_notice(
                     &skipped,
                     self.client_trust,
                 );
-                window::show_once(self, &format!("extension-trust:{}", root.display()), notice);
+                window::show_once(self, &trust_key, notice);
+            } else {
+                window::clear_condition(self, &trust_key);
             }
             for refused in refused {
                 tracing::warn!("{refused}");
@@ -355,16 +377,17 @@ impl ServerState {
                     baseline,
                 );
                 let mut configs = self.workspace.db.diagnostics_configs().to_vec();
-                if let Some((_, entry)) = configs.get_mut(index) {
-                    *entry = diagnostics;
+                let next_entry = (vlie_core::logical_path(&canonical_root), diagnostics);
+                if let Some(slot) = configs.get_mut(index) {
+                    *slot = next_entry;
                 } else {
-                    configs.push((vlie_core::logical_path(&canonical_root), diagnostics));
+                    configs.push(next_entry);
                 }
                 self.workspace.db.set_diagnostics_configs(configs);
             }
         }
-        if let Some((_, entry)) = self.workspace.project_configs.get_mut(index) {
-            *entry = config;
+        if let Some(slot) = self.workspace.project_configs.get_mut(index) {
+            *slot = (root, config);
         } else {
             self.workspace.project_configs.push((root, config));
         }

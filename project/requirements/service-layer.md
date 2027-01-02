@@ -24,12 +24,12 @@ such as `Uri`, `Position`, or LSP `TextEdit`.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/registration.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 A service function MUST NOT block waiting for a higher availability
 level; it degrades to what the current level supports.
@@ -41,12 +41,12 @@ level; it degrades to what the current level supports.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/registration.rs,
   crates/ide/vlie-ide-completion/src/completion.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_public.rs,
   tests/crates/vlie-ide-tests/tests/it/view_hover.rs,
   tests/crates/vlie-ide-tests/tests/it/semantic_tokens_contract.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session.rs,
-  tests/crates/vlie-lsp-tests/tests/it/wire/registration_tests.rs]
+  tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When semantic data is not ready, a service function MUST return its
 partial result as a success value, reserving errors for invalid
@@ -61,19 +61,17 @@ requests, cancellation, and internal failures.
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/driver_longest_execution.rs,
   tests/crates/vlie-analysis-tests/tests/it/driver_unit_failures.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_source_path.rs,
+  tests/crates/vlie-lsp-delivery-tests/tests/it/push.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/diagnostics.rs,
   tests/crates/vlie-ide-tests/tests/it/diagnostic_cache_contract.rs,
+  tests/crates/vlie-lsp-tests/tests/it/pull_diagnostics.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlied-tests/tests/it/waves_engine.rs,
   tests/crates/vlied-tests/tests/it/format_organization.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlied-tests/tests/it/output_formats.rs,
-  tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_wire.rs]
+  tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 When one diagnostic category panics, the service layer MUST return the
 diagnostics of the categories that completed and mark the response
@@ -121,7 +119,8 @@ such as unknown types and missing methods on that type.
 - tests:
   [tests/crates/vlie-analysis-tests/tests/it/diagnostic_availability_contract.rs,
   tests/crates/vlie-analysis-tests/tests/it/diagnostic_composition.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs,
+  tests/crates/vlie-lsp-delivery-tests/tests/it/delivery.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/delivery.rs,
   tests/crates/vlied-tests/tests/it/wave_order_contract.rs,
   tests/diagnostics/java/01-syntax/ExpectedExpr_empty_initializer_many_declarators.java,
   tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
@@ -226,12 +225,12 @@ broken expression with a placeholder.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_edits_tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/session/file_ops.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/file_ops/physical.rs,
   crates/ide/vlie-ide-rename/src/file_moves.rs,
   tests/crates/vlie-ide-tests/tests/it/rename_file_moves/physical_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/sweep.rs]
+  tests/crates/vlie-ide-tests/tests/it/sweep.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/edits.rs]
 
 Refactoring edits sent to the client MUST be LSP `WorkspaceEdit`
 document changes carrying document versions. A file-move transaction
@@ -379,7 +378,7 @@ of the inferred type of `expr`, so `str.` on a `String` offers
   tests/crates/vlie-ide-tests/tests/it/completion_overrides.rs,
   tests/crates/vlie-ide-tests/tests/core/member_stub_shadowing_tests.rs,
   tests/crates/vlie-ide-tests/tests/core/member_stub_tests.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
+  tests/crates/vlie-lsp-tests/tests/it/completion_list.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 Completion MUST offer workspace, JDK, and dependency type names in type
@@ -434,11 +433,11 @@ type where none is.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_assist.rs,
-  tests/crates/vlie-lsp-tests/tests/it/signature_help.rs,
+- tests: [tests/crates/vlie-lsp-tests/tests/it/signature_help.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature_arguments.rs,
   tests/crates/vlie-ide-tests/tests/it/view_signature_calls.rs,
-  tests/crates/vlie-ide-tests/tests/it/view_signature.rs]
+  tests/crates/vlie-ide-tests/tests/it/view_signature.rs,
+  tests/crates/vlie-lsp-tests/tests/it/assist.rs]
 
 Inside a Java or Kotlin call, signature help MUST show every overload,
 mark the best arity match as the active signature, and highlight the
@@ -501,7 +500,7 @@ names a parameter it MUST show the parameter's type, never a synthesized
 - verification: behavioural
 - tests: [tests/crates/vlie-ide-tests/tests/it/completion_postfix.rs,
   tests/crates/vlie-ide-tests/tests/it/completion_postfix_libraries.rs,
-  tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs]
+  tests/crates/vlie-lsp-tests/tests/it/completion_list.rs]
 
 After `.` on a Kotlin expression, completion MUST offer the postfix
 templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after

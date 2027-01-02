@@ -10,15 +10,62 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | A scan installs the latest disk content after competing document close. | concurrency or cancellation | REQ-8799 | `tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs::a_scan_read_before_a_close_lands_with_the_disk_the_close_saw` |
+//! | A scan installs the latest disk content after competing document close. | concurrency or cancellation | REQ-8799 | `tests/crates/vlie-lsp-session-tests/tests/it/server_indexing.rs::a_scan_read_before_a_close_lands_with_the_disk_the_close_saw` |
+//! | The percentage clamps at its limits and for any count. | a pure data structure or algorithm | REQ-8808 | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/percentage.rs::indexing_percentage_handles_large_counts_and_clamps` |
+//! | A folder of any size sends one report for each percentage. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-8808 | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/progress.rs::a_large_folder_sends_one_report_for_each_percentage` |
+//! | Progress over shared folders never goes back. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-8808 | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/progress.rs::shared_folders_are_counted_one_by_one` |
+//! | A cancelled scan does not begin. | concurrency or cancellation | REQ-8264 | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/scan.rs::a_cancelled_scan_does_not_begin` |
+//! | A scan cancelled in a folder stops before the next one. | concurrency or cancellation | REQ-8264 | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/scan.rs::a_scan_cancelled_in_a_folder_stops_after_it` |
+//! | A scan keeps what it read when the disk changes before it lands. | concurrency or cancellation | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/scan.rs::changes_after_the_read_are_left_to_the_installation` |
+//! | A folder without a store is scanned. | an error path that no source file can reach | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/scan.rs::a_folder_without_a_store_is_scanned` |
+//! | A missing leaf under a symlinked workspace root resolves its canonical ancestor. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/scan.rs::a_missing_leaf_under_a_symlinked_root_resolves_its_canonical_ancestor` |
+//! | The store offers what it holds of the scanned content. | incremental recomputation | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/scan.rs::a_store_offers_what_it_holds_of_the_scanned_files` |
+//! | A shared folder is published and its texts retained. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/install.rs::a_shared_folder_is_published_and_retained` |
+//! | A sibling attaches to the warm folder by its difference. | incremental recomputation | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/install.rs::a_sibling_attaches_to_the_warm_folder` |
+//! | A change publishes each folder again with its current files. | incremental recomputation | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/siblings.rs::a_change_publishes_each_folder_again` |
+//! | A closed folder releases its content partition. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-workspace-indexing-tests/tests/it/siblings.rs::a_closed_folder_leaves_its_partition` |
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_lsp_delivery::window::Progress;
-use vlie_lsp_protocol::scan_hold::ScanHold;
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::{DiskReader, Vfs};
+
+/// Port scanning workspace source files and probing checkout stores off the
+/// session writer loop.
+pub trait SourceScanner: Send + Sync {
+    /// Scan every folder in `roots`, returning sources, bootstrap fingerprints,
+    /// and opened checkout stores without holding a database snapshot.
+    fn scan(
+        &self,
+        roots: Vec<PathBuf>,
+        reader: &DiskReader,
+        cache: &Path,
+        sharing: Option<&WorkspaceSharing>,
+        progress: Progress,
+        started: std::time::Instant,
+    ) -> Scanned;
+}
+
+/// Production [`SourceScanner`] reading workspace folders and checkout stores
+/// on disk.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct DiskSourceScanner;
+
+impl SourceScanner for DiskSourceScanner {
+    fn scan(
+        &self,
+        roots: Vec<PathBuf>,
+        reader: &DiskReader,
+        cache: &Path,
+        sharing: Option<&WorkspaceSharing>,
+        progress: Progress,
+        started: std::time::Instant,
+    ) -> Scanned {
+        scan_sources(roots, reader, cache, sharing, progress, started)
+    }
+}
 
 /// Lookup callback finding a warm sibling base snapshot in `partition` whose
 /// root differs from `target_root`.
@@ -53,36 +100,65 @@ pub struct WorkspaceSharing {
 /// was published to the daemon host, so post-bootstrap disk updates can
 /// refresh the snapshot without losing model fingerprints or generated roots.
 pub struct PublishedRoot {
+    /// The folder's canonical path.
     pub root: PathBuf,
+    /// The fingerprint of the project model the folder was scanned with.
     pub model_fingerprint: u64,
+    /// The folder's generated-source directories, relative to it.
     pub generated_roots_rel: Vec<PathBuf>,
+    /// How many files differed from the warm sibling the folder was attached
+    /// to, or `None` after a cold scan.
     pub delta_files: Option<usize>,
 }
 
 /// What an indexing job's disk scan ended with.
 pub enum Scanned {
+    /// The client cancelled the scan before it was complete.
     Cancelled(Progress),
-    Failed { progress: Progress, message: String },
+    /// The job ended without a result.
+    Failed {
+        /// The progress the scan reported on.
+        progress: Progress,
+        /// Why it ended.
+        message: String,
+    },
+    /// The sources of every folder were read.
     Done(Scan),
 }
 
 /// The final indexing result shares the progress token of the source scan.
 pub enum ClasspathResult {
+    /// The classpath was read.
     Done(Classpath),
-    Failed { progress: Progress, message: String },
+    /// The job ended without a result.
+    Failed {
+        /// The progress the indexing reported on.
+        progress: Progress,
+        /// Why it ended.
+        message: String,
+    },
 }
 
+/// What an indexing job read of the classpath.
 pub struct Classpath {
+    /// The progress the source scan began.
     pub progress: Progress,
+    /// How many source files the source scan read.
     pub total: usize,
+    /// When the indexing began.
     pub started: std::time::Instant,
     /// The first root the classpath was scanned for, if it had any.
     pub root: Option<PathBuf>,
+    /// The archives, as they were read.
     pub classpath: vlie_workspace::ClasspathScan,
 }
 
+/// The sources of one folder, ready to be installed.
 pub enum FolderScan {
+    /// Every file was read, by a session that shares no content.
     Plain(Box<vlie_workspace::WorkspaceScan>),
+    /// The files a warm sibling doesn't have were read, by a session of a
+    /// daemon.
     Interned(vlie_workspace_git::PreparedAttach),
 }
 
@@ -131,14 +207,18 @@ impl FolderScan {
 /// What an indexing job's disk scan read: the sources of every root, or of
 /// none when the session has no root or the client cancelled the scan.
 pub struct Scan {
+    /// The progress the scan reported on.
     pub progress: Progress,
     /// How many source files the scan read.
     pub files: usize,
+    /// When the indexing began.
     pub started: std::time::Instant,
     /// The roots `scans` holds the sources of, which the classpath is then
     /// scanned for.
     pub roots: Vec<PathBuf>,
+    /// The sources of each root, in the order of `roots`.
     pub scans: Vec<(PathBuf, FolderScan)>,
+    /// What each root's indexing depends on, captured before it was read.
     pub fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
     /// Each folder's workspace store and what it holds for the scanned
     /// files, opened and probed by the job, beside `scans`.
@@ -233,7 +313,6 @@ pub fn scan_sources(
     roots: Vec<PathBuf>,
     reader: &DiskReader,
     cache: &Path,
-    hold: Option<&ScanHold>,
     sharing: Option<&WorkspaceSharing>,
     progress: Progress,
     started: std::time::Instant,
@@ -252,7 +331,7 @@ pub fn scan_sources(
             if progress.is_cancelled() {
                 return Scanned::Cancelled(progress);
             }
-            let canonical = folder.canonicalize().unwrap_or_else(|_| folder.clone());
+            let canonical = Vfs::canonical_path(folder);
             let group = vlie_workspace::repo_group_id(&canonical);
             let partition = vlie_workspace::InternerPartition::new(sharing.tenant, group);
             let base = (sharing.find_sibling)(partition, &canonical);
@@ -313,9 +392,6 @@ pub fn scan_sources(
     if progress.is_cancelled() {
         return Scanned::Cancelled(progress);
     }
-    if let Some(hold) = hold {
-        hold.hold();
-    }
     report_step(&progress, total_files, "reading the index store");
     let indexes = vlie_ide_workspace_indexes::workspace_indexes();
     let stores = scans
@@ -347,6 +423,7 @@ pub fn scan_sources(
         fingerprints,
     })
 }
+
 /// Install a folder's sources and preserve its disk-only sibling base.
 pub fn attach_folder(
     db: &mut VlieDatabase,

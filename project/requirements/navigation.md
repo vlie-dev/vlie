@@ -330,9 +330,8 @@ ranked, whatever order they were found in.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
-  tests/crates/vlie-lsp-tests/tests/it/protocol_recency_capacity.rs,
-  tests/crates/vlie-lsp-tests/tests/it/protocol_recency.rs]
+- tests: [tests/crates/vlie-lsp-protocol-tests/tests/it/recency.rs,
+  tests/crates/vlie-lsp-tests/tests/it/completion_list.rs]
 
 Accepting a completion MUST NOT invalidate any Salsa query.
 
@@ -411,9 +410,9 @@ MUST rank compatible expected types using semantic types.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_completion.rs,
+- tests: [tests/crates/vlie-lsp-execution-tests/tests/it/start.rs,
   tests/crates/vlie-lsp-scheduling-tests/tests/it/superseding.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_executor.rs,
+  tests/crates/vlie-lsp-tests/tests/it/completion_list.rs,
   tests/crates/vlie-lsp-tests/tests/it/session/middleware.rs]
 
 When a newer `textDocument/completion` request arrives for the same
@@ -598,8 +597,8 @@ semantic token MUST win.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests:
-  [tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs,
+- tests: [tests/crates/vlie-lsp-delivery-tests/tests/it/refresh.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/refresh.rs,
   tests/crates/vlie-lsp-tests/tests/it/session.rs]
 
 When availability advances, the server MUST send

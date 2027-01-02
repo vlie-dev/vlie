@@ -4,6 +4,7 @@
 //! Workspace and synchronization contracts on the actual LSP wire.
 
 use std::path::Path;
+use vlie_lsp_tests::wire::ServeWire as _;
 
 use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, Uri};
 use serde_json::{Value, json};

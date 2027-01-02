@@ -11,9 +11,6 @@ description = "LSP native file watch lifecycle, path coverage, and registration 
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 gen-lsp-types = "0.11.0"
 parking_lot = { workspace = true }

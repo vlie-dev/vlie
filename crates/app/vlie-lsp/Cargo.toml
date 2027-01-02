@@ -14,9 +14,6 @@ test-tools = ["jdk"]
 [lints]
 workspace = true
 
-[features]
-test-utils = ["vlie-lsp-scheduling/test-utils", "vlie-lsp-session/test-utils"]
-
 [dependencies]
 vlie-lsp-delivery = { path = "../vlie-lsp-delivery" }
 vlie-lsp-editor-state = { path = "../vlie-lsp-editor-state" }
@@ -44,30 +41,18 @@ salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 smol_str = { workspace = true }
-tempfile = "3"
-thiserror = "2"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["compat"] }
-tower = "0.5"
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-config = { path = "../../base/vlie-config" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-declaration-index = { path = "../../frontend/vlie-declaration-index" }
-vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
-vlie-ipc = { path = "../../base/vlie-ipc" }
 vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
 vlie-lsp-session = { path = "../vlie-lsp-session" }
 vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
-vlie-parse-queries = { path = "../../syntax/vlie-parse-queries" }
 vlie-sync-dispatch = { path = "../../workspace/vlie-sync-dispatch" }
-vlie-release-check = { path = "../../base/vlie-release-check" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-salsa = { path = "../../base/vlie-salsa" }
-vlie-store = { path = "../../base/vlie-store" }
 vlie-library-index = { path = "../../frontend/vlie-library-index" }
 vlie-vfs = { path = "../../workspace/vlie-vfs" }
-vlie-workspace = { path = "../../workspace/vlie-workspace" }
-xxhash-rust = { workspace = true }

@@ -9,16 +9,22 @@ use vlie_lsp_scheduling::execution::Run;
 /// Failure to admit or finish a disk worker.
 #[derive(Debug, thiserror::Error)]
 pub enum DiskAdmissionError {
+    /// The pool closed before it gave the work a permit.
     #[error("disk admission closed")]
     AdmissionClosed(#[from] tokio::sync::AcquireError),
+    /// The worker went without an answer.
     #[error("disk worker closed")]
     WorkerClosed(#[from] tokio::sync::oneshot::error::RecvError),
+    /// The work panicked with this message.
     #[error("disk worker panicked: {0}")]
     WorkerPanicked(String),
 }
 
 /// Admit disk work on the shared background lane. The permit belongs to
 /// the worker through completion, including after its caller stops waiting.
+///
+/// # Errors
+/// Returns why the work gave no answer: a closed pool or a panic.
 pub async fn admit_disk<E: Send + 'static>(
     scheduler: vlie_runtime::scheduler::Scheduler,
     pool: std::sync::Arc<tokio::sync::Semaphore>,

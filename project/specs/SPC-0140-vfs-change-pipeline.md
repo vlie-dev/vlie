@@ -867,17 +867,21 @@ excluded files do not leak into Salsa as false diagnostics:
   client file watchers (with LSP 3.18 relative patterns when supported)
   over sources, the inputs a sync reads (`BuildInputs::name_patterns`,
   `SPC-0160`), `.vlie/project.json`, `.vlie.toml`, and configured
-  `[lint].baseline` files. `NativeWatcher::forwarding` starts before
-  indexing walks the folders and runs until the client acknowledges
-  current coverage. It watches the deepest existing ancestor of a
-  configured baseline whose parent directory does not yet exist. It
-  remains active if the client lacks registration support, refuses a
-  request, or leaves one unanswered. The main loop buffers reports while
-  the source scan is in flight, then replays them once the scan is
-  applied (`REQ-8633`). A lost-event indication or completed handoff
-  requests complete recovery, including rereading external configuration
-  and build inputs alongside source rescans (`SPC-0266`). In both modes,
-  once indexing ends, `watch::indexed` spawns `BackgroundScanner` over
+  `[lint].baseline` files. `NativeWatcher::forwarding_with_kind` starts
+  through `WatchRuntime` before indexing walks the folders and runs
+  until the client acknowledges current coverage. Filtering receives
+  each event's `ChangeKind` so `ChangeKind::Deleted` events survive for
+  removed dot-named directories and external-import or configuration
+  ancestors while `.git` and `.vlie` remain excluded. It watches the
+  deepest existing ancestor of a configured baseline whose parent
+  directory does not yet exist. It remains active if the client lacks
+  registration support, refuses a request, or leaves one unanswered. The
+  main loop buffers reports while the source scan is in flight, then
+  replays them once the scan is applied (`REQ-8633`). A lost-event
+  indication or completed handoff requests complete recovery, including
+  rereading external configuration and build inputs alongside source
+  rescans (`SPC-0266`). In both modes, once indexing ends,
+  `watch::indexed` spawns `BackgroundScanner` over
   `vlie_workspace::discover_sources` of the workspace folders and
   answers its snapshot requests on the main loop (`REQ-1095`,
   `REQ-8259`). Native watcher and scanner events share one `DiskSender`,
@@ -1119,16 +1123,16 @@ transaction staging requires the working-tree snapshot (`SPC-0750`).
 
 ## Failure paths
 
-| Failure                           | Recovery                                                                                                                                                                            |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Platform watcher fails / OS limit | Fall back to `PollWatcher` (2 s poll interval)                                                                                                                                      |
-| Watcher reports an error event    | Send `Created` for each watched root; the pipeline rescans the directory, and the language server rescans it on a disk job                                                          |
-| Discovery can't read a directory  | The members under it stay and its arrivals wait; only a directory that is gone, or a complete walk, retires a file                                                                  |
-| Oversized source file             | Never interned; one the VFS holds leaves as a deleted file does and returns as `Created` once it fits                                                                               |
-| Watcher can't start at all        | `vlie check --watch` and `vlie-lsp` run on `BackgroundScanner` alone; with neither source, `vlie check --watch` fails to start                                                      |
-| Client lacks watched-file support | `vlie-lsp` starts `NativeWatcher::forwarding` on workspace roots alongside `BackgroundScanner`                                                                                      |
-| Bulk change (e.g. git checkout)   | Extend debounce window (500 ms, 2 s hard cap), dedup by path and content hash                                                                                                       |
-| Bounded disk channel full (10K)   | `DiskSender` drops the event and counts it in `events_dropped_backpressure`; the next `BackgroundScanner` pass repairs the change                                                   |
-| Reload while a batch is buffered  | The batch carries the previous watch generation and is dropped                                                                                                                      |
-| Lazy load mismatch or failure     | `DiskTextSource` reports the disk event on `DiskSender` and `LazyText` unwinds with `salsa::Cancelled::Local`; the pipeline applies the change on the next revision                 |
-| Corrupted snapshot preferred IDs  | `prepare_sibling_attach` and `apply_workspace_scan` reject corrupted snapshots or seeds before mutating `Vfs` and rebuild via cold discovery; unpublishable snapshots return `None` |
+| Failure                           | Recovery                                                                                                                                                                                                                |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform watcher fails / OS limit | Fall back to `PollWatcher` (2 s poll interval)                                                                                                                                                                          |
+| Watcher reports an error event    | Send `Created` for each watched root; the pipeline rescans the directory, and the language server rescans it on a disk job                                                                                              |
+| Discovery can't read a directory  | The members under it stay and its arrivals wait; only a directory that is gone, or a complete walk, retires a file                                                                                                      |
+| Oversized source file             | Never interned; one the VFS holds leaves as a deleted file does and returns as `Created` once it fits                                                                                                                   |
+| Watcher can't start at all        | `vlie check --watch` and `vlie-lsp` run on `BackgroundScanner` alone; with neither source, `vlie check --watch` fails to start                                                                                          |
+| Client lacks watched-file support | `vlie-lsp` starts `NativeWatcher::forwarding_with_kind` through `WatchRuntime` on workspace roots alongside `BackgroundScanner`, preserving `ChangeKind::Deleted` events for removed directories and external ancestors |
+| Bulk change (e.g. git checkout)   | Extend debounce window (500 ms, 2 s hard cap), dedup by path and content hash                                                                                                                                           |
+| Bounded disk channel full (10K)   | `DiskSender` drops the event and counts it in `events_dropped_backpressure`; the next `BackgroundScanner` pass repairs the change                                                                                       |
+| Reload while a batch is buffered  | The batch carries the previous watch generation and is dropped                                                                                                                                                          |
+| Lazy load mismatch or failure     | `DiskTextSource` reports the disk event on `DiskSender` and `LazyText` unwinds with `salsa::Cancelled::Local`; the pipeline applies the change on the next revision                                                     |
+| Corrupted snapshot preferred IDs  | `prepare_sibling_attach` and `apply_workspace_scan` reject corrupted snapshots or seeds before mutating `Vfs` and rebuild via cold discovery; unpublishable snapshots return `None`                                     |

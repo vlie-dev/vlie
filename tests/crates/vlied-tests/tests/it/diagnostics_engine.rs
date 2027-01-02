@@ -112,7 +112,14 @@ fn check_reports_one_missing_jdk_for_all_module_compilations() {
     loaded
         .db
         .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-    let lsp = vlie_lsp_delivery::descriptors::compilation_reports(&loaded.db, Default::default());
+    let lsp: Vec<_> = vlie_lsp_delivery::descriptors::descriptor_reports(
+        &loaded.db,
+        Default::default(),
+        &Default::default(),
+        &Default::default(),
+    )
+    .into_reports()
+    .collect();
     let lsp_missing: Vec<_> = lsp
         .iter()
         .flat_map(|(_, report)| report.sources.iter().zip(&report.items))

@@ -46,7 +46,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 use vlie_lsp_session::edits::EditContext;
 
-pub use vlie_lsp_protocol::registration_features::EXPLAIN_KIND;
+pub(crate) use vlie_lsp_protocol::registration::EXPLAIN_KIND;
 
 /// What the actions of `kind` do, as the explanation command shows it.
 fn explanation(kind: CodeActionKind) -> &'static str {
@@ -336,6 +336,8 @@ pub fn needs_complete_report(fix: &CodeActionData) -> bool {
     }
 }
 
+/// Filter `actions` to those valid against `report`, omitting import-removing
+/// or organizing actions when `report` came from a partial analysis.
 pub fn permitted_actions(
     report: &FileReport,
     actions: Vec<OfferedAction>,

@@ -17,146 +17,93 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Every advertised initialization option is consumed by the initialization handler. | configuration, project-model or command-line parsing | REQ-3681 | `tests/crates/vlie-lsp-tests/tests/it/server_public.rs::initialization_options_match_the_handler` |
-//! | A failed index cannot admit a finite command at full semantic availability. | an error path that no source file can reach | REQ-0722 | `tests/crates/vlie-lsp-tests/tests/it/session_command_readiness.rs::failed_index_refuses_commands_even_at_full_semantic` |
-//! | Daemon commits serialize without admitting a cancelled caller. | concurrency or cancellation | REQ-6221 | `tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs::commit_admission_serializes_and_honors_cancellation` |
-//! | A closed workspace writer answers an editor request with an explicit error. | an error path that no source file can reach | — | `tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs::a_closed_writer_answers_the_request_with_an_error` |
-//! | A saved editor buffer cannot obscure another divergent buffer. | incremental recomputation | REQ-0767 | `tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs::a_saved_buffer_does_not_hide_another_editors_unsaved_text` |
-//! | Disk command turns restore unsaved editor inputs even on failure. | concurrency or cancellation | REQ-0767 | `tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs::disk_turn_restores_unsaved_inputs_after_failure` |
-//! | Canonical paths share a usage collection permit. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs::collectors_share_a_permit_for_canonical_workspace_roots` |
-//! | A second process waits for a held workspace collection permit. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs::collectors_wait_for_the_same_workspace_across_processes` |
+//! | Every incoming LSP 3.18.0 message and advertised capability has a registered handler. | configuration, project-model or command-line parsing | REQ-9813 | `tests/crates/vlie-lsp-tests/tests/it/conformance.rs::editor_protocol_lists_the_custom_request_handlers` |
+//! | Entry routers register every stateless LSP feature handler and serve scoped transports cleanly. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9810 | `tests/crates/vlie-lsp-tests/tests/it/server_entry.rs::register_handlers_and_router_wire_expected_methods` |
+//! | Code actions are offered only in forms the client capability declaration can apply. | configuration, project-model or command-line parsing | REQ-9819 | `tests/crates/vlie-lsp-tests/tests/it/actions.rs::action_delivery_requires_a_form_the_client_can_apply` |
+//! | Incomplete diagnostic reports refuse import removal at offer and resolve time. | an error path that no source file can reach | REQ-9931 | `tests/crates/vlie-lsp-tests/tests/it/actions.rs::partial_reports_refuse_import_removal_at_offer_and_resolve` |
+//! | Signature help label offsets count in UTF-16 units. | a pure data structure or algorithm | REQ-9815 | `tests/crates/vlie-lsp-tests/tests/it/assist.rs::label_offsets_count_in_utf16_units` |
+//! | Hover renders Java and Kotlin declarations and returns null on comments or whitespace. | a pure data structure or algorithm | REQ-9819 | `tests/crates/vlie-lsp-tests/tests/it/assist.rs::hover_renders_java_and_kotlin_declarations_and_null_on_comments_or_whitespace` |
+//! | Java document color detection and presentation edits round-trip RGB, float, alpha, and hex literals. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-tests/tests/it/colors.rs::java_document_colors_and_presentations_cover_rgb_float_alpha_and_hex` |
+//! | Malformed folder arguments in `workspace/executeCommand` are rejected before selecting all folders. | an error path that no source file can reach | REQ-9870 | `tests/crates/vlie-lsp-tests/tests/it/commands.rs::malformed_folder_commands_do_not_select_all_folders` |
+//! | Completion registration wires list, resolve, and inline completion handlers on the router. | a pure data structure or algorithm | REQ-9836 | `tests/crates/vlie-lsp-tests/tests/it/completion.rs::register_wires_completion_resolve_and_inline_completion_on_a_bare_router` |
+//! | Inline completion offers the top-ranked candidate suffix in Java and Kotlin. | a pure data structure or algorithm | REQ-9836 | `tests/crates/vlie-lsp-tests/tests/it/completion_inline.rs::inline_completion_suggests_unique_prefix_in_java_and_kotlin` |
+//! | Completion overlap checks normalize reversed endpoints. | a pure data structure or algorithm | REQ-6048 | `tests/crates/vlie-lsp-tests/tests/it/completion_list.rs::overlapping_completion_edits_normalize_reversed_endpoints` |
+//! | Completion lists apply snippet formatting, member imports, and large-list capping. | configuration, project-model or command-line parsing | REQ-6048 | `tests/crates/vlie-lsp-tests/tests/it/completion_list.rs::snippet_capability_member_imports_and_item_limit_shape_completion_lists` |
+//! | Lazy completion resolve populates documentation and auto-imports while rejecting conflicting edits. | an error path that no source file can reach | REQ-6048 | `tests/crates/vlie-lsp-tests/tests/it/completion_resolve.rs::resolve_renders_docs_and_lazy_auto_imports_in_java_and_kotlin` |
+//! | Debug syntax-tree, item-tree, and metrics endpoints inspect documents and skip memory walks while busy. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-tests/tests/it/debug.rs::syntax_tree_and_item_tree_inspect_java_and_kotlin_documents` |
+//! | Package resolution canonicalizes candidate source roots and target paths to pick the deepest root. | a pure data structure or algorithm | REQ-9867 | `tests/crates/vlie-lsp-tests/tests/it/file_ops.rs::a_new_file_starts_with_its_package_and_class` |
+//! | Full, range, on-type, and save formatting honor `.vlie.toml` and EditorConfig across Java and Kotlin. | configuration, project-model or command-line parsing | REQ-3313 | `tests/crates/vlie-lsp-tests/tests/it/formatting.rs::full_formatting_formats_java_and_kotlin_and_returns_empty_when_clean` |
+//! | Call and type hierarchies traverse Java, Kotlin, anonymous subtypes, and library targets. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-tests/tests/it/hierarchy.rs::call_hierarchy_prepares_and_traverses_java_and_kotlin_calls` |
+//! | Inlay hints decode percent-escaped document languages and toggle each hint kind independently. | a pure data structure or algorithm | REQ-9938 | `tests/crates/vlie-lsp-tests/tests/it/inlay.rs::encoded_file_uri_uses_document_language` |
+//! | Inline values track lexical scopes, shadowing, and debugger stop lines in Java and Kotlin. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-tests/tests/it/inline_values.rs::java_and_kotlin_inline_values_track_scope_shadowing_and_stop_line` |
+//! | Code lenses count Java and Kotlin references and implementations eagerly or lazily and reject shifted ranges. | incremental recomputation | REQ-9839, REQ-9942 | `tests/crates/vlie-lsp-tests/tests/it/lenses.rs::java_and_kotlin_code_lenses_count_references_and_implementations` |
+//! | Read-only library content is advertised and served only for valid `vlie-lib:` archive paths. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-9874 | `tests/crates/vlie-lsp-tests/tests/it/library.rs::initialize_advertises_vlie_lib_scheme_only_when_client_declares_content` |
+//! | Streamed reference retries reject partial locations absent from the completed answer. | concurrency or cancellation | REQ-9827 | `tests/crates/vlie-lsp-tests/tests/it/navigation.rs::retry_rejects_locations_absent_from_the_completed_answer` |
+//! | Initialization omits `notebookDocumentSync` and queues no notebook registrations. | configuration, project-model or command-line parsing | REQ-9813 | `tests/crates/vlie-lsp-tests/tests/it/notebooks.rs::initialize_advertises_no_notebook_document_sync_capability` |
+//! | Notebook synchronization notifications succeed as silent no-ops without mutating open documents. | an error path that no source file can reach | REQ-9813 | `tests/crates/vlie-lsp-tests/tests/it/notebooks.rs::notebook_notifications_succeed_as_no_ops_without_mutating_open_or_overlay_state` |
+//! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-lsp-tests/tests/it/pull_diagnostics.rs::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
+//! | Workspace diagnostic pulls order active, other open, and working-set closed files and clear unreported URIs deterministically. | a pure data structure or algorithm | REQ-9856 | `tests/crates/vlie-lsp-tests/tests/it/pull_diagnostics_workspace.rs::workspace_pull_orders_active_open_then_other_open_then_working_set_closed` |
+//! | Workspace diagnostic pulls stream full partial chunks and return the remaining items. | concurrency or cancellation | REQ-9827 | `tests/crates/vlie-lsp-tests/tests/it/pull_diagnostics_workspace.rs::a_pull_streams_full_chunks_and_answers_the_rest` |
+//! | Workspace diagnostic pulls advance past sources removed before analysis. | an error path that no source file can reach | REQ-9856 | `tests/crates/vlie-lsp-tests/tests/it/pull_diagnostics_workspace.rs::review_sync_workspace_pull_advances_past_a_missing_source` |
+//! | Interactive refactoring options rerun across internal changes and validate user answers before applying edits. | concurrency or cancellation | REQ-9818 | `tests/crates/vlie-lsp-tests/tests/it/refactor_options.rs::internal_change_reruns_option_lookup_and_edit_computation` |
+//! | Prepare-rename and cross-language rename validate identifiers and reject read-only library targets. | an error path that no source file can reach | REQ-6048 | `tests/crates/vlie-lsp-tests/tests/it/rename.rs::prepare_rename_returns_placeholder_or_null_and_refuses_library_documents` |
+//! | Versioned `ResolveData` payloads round-trip and detect document text modifications. | a pure data structure or algorithm | REQ-9942 | `tests/crates/vlie-lsp-tests/tests/it/resolve.rs::a_payload_round_trips_and_knows_its_text` |
+//! | Semantic token delta edits replace only changed token groups across Java and Kotlin edits. | incremental recomputation | REQ-8387 | `tests/crates/vlie-lsp-tests/tests/it/semantic.rs::a_delta_replaces_only_the_changed_groups` |
+//! | Document symbols, selection ranges, links, and workspace symbols adapt to negotiated capabilities. | a pure data structure or algorithm | REQ-9819 | `tests/crates/vlie-lsp-tests/tests/it/structure.rs::document_symbol_switches_between_hierarchical_and_flat_forms_for_java_and_kotlin` |
+//! | Text search parses scopes, honors unsaved overlays, and canonicalizes missing leaf directories under symlinked roots. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-tests/tests/it/text_search.rs::unsaved_editor_overlay_takes_precedence_over_disk_text_until_closed` |
 //! | Interactive requests answer while shared background permits are occupied by snapshot and disk jobs. | concurrency or cancellation | REQ-1300 | `tests/crates/vlie-lsp-tests/tests/it/wire/priority_tests.rs::interactive_requests_answer_while_jobs_and_a_disk_job_run` |
-//! | A late daemon-table notice cannot replace a newer observation. | a pure data structure or algorithm | REQ-3316 | `tests/crates/vlie-lsp-tests/tests/it/protocol_config_notices.rs::daemon_notice_registry_rejects_late_observations` |
-//! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `tests/crates/vlie-lsp-tests/tests/it/session_delivery_configuration.rs::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
-//! | A slow parse in warm-up or declaration hashing stays capped on a subsequent pull. | incremental recomputation | REQ-8742 | `tests/crates/vlie-lsp-tests/tests/it/session_delivery_contracts.rs::pull_after_slow_warm_keeps_syntax_cap` |
-//! | A shutdown flush waits for pending membership discovery before taking its snapshot. | concurrency or cancellation | REQ-9895 | `tests/crates/vlie-lsp-tests/tests/it/session_shutdown_discovery.rs::a_shutdown_flush_waits_for_membership_discovery` |
-//! | Storage replacement ends an in-run snapshot sequence and permits fresh work. | concurrency or cancellation | REQ-9897 | `tests/crates/vlie-lsp-tests/tests/it/session_resuming_contracts.rs::a_storage_rebuild_refuses_in_run_reads_but_allows_fresh_work` |
 //! | A diagnostic batch interrupted across an idle rebuild prepares a fresh plan. | concurrency or cancellation | REQ-9897 | `tests/crates/vlie-lsp-tests/tests/it/wire/delivery_batch_tests.rs::a_batch_cancelled_before_an_idle_rebuild_prepares_a_new_plan` |
-//! | Idle reclamation leaves the shutdown flush alone. | concurrency or cancellation | REQ-9897 | `tests/crates/vlie-lsp-tests/tests/it/idle_public.rs::an_idle_tick_leaves_the_shutdown_flush_alone` |
-//! | Saved declaration comparisons resolve unsaved views in the current storage. | incremental recomputation | REQ-9909 | `tests/crates/vlie-lsp-tests/tests/it/session_usage_writeback.rs::unsaved_declarations_resolve_the_view_in_the_current_storage` |
-//! | Workspace extension inputs follow grants and revocations during a session. | configuration, project-model or command-line parsing | REQ-0792 | `tests/crates/vlie-lsp-tests/tests/it/watch_public.rs::changing_user_trust_reloads_extensions_in_place` |
-//! | The trust monitor resumes after a scan leaves the installed database. | concurrency or cancellation | REQ-0792 | `tests/crates/vlie-lsp-tests/tests/it/watch_public.rs::trust_monitor_resumes_when_indexing_leaves_the_previous_database` |
-//! | A client registers watchers again only for places they do not cover yet. | incremental recomputation | REQ-9950 | `tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs::watch_coverage_is_replaced_only_for_new_places` |
-//! | A command shares an editor's folder when the user's trust list decides for both. | configuration, project-model or command-line parsing | REQ-6222 | `tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs::a_command_shares_a_folder_the_users_list_decides` |
-//! | Superseded client watch acknowledgments keep native coverage until the current revision is installed. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-tests/tests/it/watch_registration_public.rs::watch_coverage_superseded_acknowledgment_keeps_native` |
-//! | Loss of watch events recovers external configuration, build freshness, and source membership. | concurrency or cancellation | REQ-8633 | `tests/crates/vlie-lsp-tests/tests/it/watch_public.rs::watch_coverage_overflow_rereads_external_configuration` |
-//! | A connection reattaching to an orphaned workspace reestablishes coverage. | concurrency or cancellation | REQ-9862 | `tests/crates/vlie-lsp-tests/tests/it/session_server_membership.rs::watch_coverage_reattaches_orphaned_workspace` |
-//! | Partial push diagnostic reports carry the marker on their items. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-lsp-tests/tests/it/session_delivery_push.rs::partial_diagnostic_delivery_marks_published_items` |
-//! | Partial pull reports differ from complete reports even when their findings agree. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-lsp-tests/tests/it/handler_diagnostic_reports.rs::partial_diagnostic_delivery_marks_each_item_and_changes_result_identity` |
-//! | Precomputed reports respect the severity floor. | configuration, project-model or command-line parsing | REQ-3200 | `tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs::precomputed_findings_respect_the_configured_severity_floor` |
-//! | A partial view marks the combined file report. | an error path that no source file can reach | REQ-1228 | `tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs::one_partial_view_marks_the_entire_file_report` |
-//! | The one edit a notification's changes reduce to gives the text they give one by one. | a pure data structure or algorithm | REQ-8019 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::a_batch_of_changes_reduces_to_one_edit` |
-//! | That edit runs from the first changed byte to the last. | a pure data structure or algorithm | REQ-8019 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::the_coalesced_edit_spans_only_changed_bytes` |
 //! | An unchanged or empty change batch writes no input. | incremental recomputation | REQ-8796 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::an_unchanged_or_empty_batch_writes_nothing` |
 //! | A single-character ranged `didChange` updates the token cache without re-lexing the whole file, while a whole-document change falls back to a full lex. | incremental recomputation | REQ-6215 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::did_change_single_character_edit_lexes_only_affected_range_and_matches_fresh` |
 //! | A client without a declaration-related refresh avoids declaration hashing during keystrokes. | incremental recomputation | REQ-9883 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::keystroke_without_refresh_support_skips_declaration_hash` |
 //! | Every fold follows ten ranged edits in a large open document. | incremental recomputation | REQ-9883, REQ-8802 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::large_document_keystrokes_preserve_folds` |
 //! | Body keystrokes followed by `textDocument/foldingRange` stay incremental and skip allocator purges. | incremental recomputation | REQ-9883 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::keystroke_syntax_answer_does_not_purge_or_reparse_whole_file` |
-//! | Periodic 64-edit sweeps defer writer and worker allocator purges to the next idle tick without purging any edit. | incremental recomputation | REQ-4014 | `tests/crates/vlie-lsp-tests/tests/it/idle_public.rs::periodic_edit_sweep_purges_writer_and_workers_on_sixty_fourth_edit` |
-//! | A 30-second quiet sweep with an open document purges writer and worker allocator heaps. | incremental recomputation | REQ-4014 | `tests/crates/vlie-lsp-tests/tests/it/idle_public.rs::quiet_open_document_sweep_purges_writer_and_workers` |
-//! | Refresh capabilities determine which clients track declaration hashes. | configuration, project-model or command-line parsing | REQ-9927 | `tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs::declaration_tracking_follows_refresh_capabilities` |
-//! | A refresh-capable client's edit waits for the collection window to compare declaration hashes. | incremental recomputation | REQ-9883, REQ-9927 | `tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs::declaration_refresh_checks_wait_for_the_window` |
-//! | Saving and closing an edited declaration before its refresh window ends preserves the dependent refresh. | incremental recomputation | REQ-9927 | `tests/crates/vlie-lsp-tests/tests/it/session_refresh_contracts.rs::closing_a_saved_declaration_preserves_its_refresh` |
-//! | Warm completion recovers its cursor without lexing unrelated method bodies. | incremental recomputation | REQ-1345 | `tests/it/invalidation.rs::warm_completion_does_not_relex_the_whole_document` |
-//! | Earlier body edits preserve later HIR, sites, inference, and hints while shifting diagnostics and navigation positions. | incremental recomputation | REQ-1158 | `tests/it/invalidation.rs::trivia_only_body_edits_leave_declaration_readers_memoized` |
-//! | Shifted Java and Kotlin bodies retain their cyclic and completing inference memos. | incremental recomputation | REQ-1158 | `tests/it/invalidation.rs::shifted_cyclic_and_completing_inference_stays_memoized` |
-//! | The end of a session cancels the queries it left running. | concurrency or cancellation | REQ-9959 | `tests/crates/vlie-lsp-tests/tests/it/server_public.rs::the_end_of_a_session_cancels_its_queries` |
-//! | An event reaches only the session whose thread raised it. | concurrency or cancellation | REQ-9956 | `tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs::an_event_reaches_only_the_session_of_its_thread` |
-//! | A warning of an analysis worker reaches the session its pool works for. | concurrency or cancellation | REQ-9956 | `tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs::a_warning_of_an_analysis_worker_is_its_sessions` |
-//! | A failed client delivery uses the selected stderr log format. | an error path that no source file can reach | REQ-8877 | `tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs::failed_client_deliveries_use_json_stderr` |
-//! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs::partial_reports_refuse_import_removal_at_offer_and_resolve` |
-//! | Cancelled and failed scans preserve workspace folder configuration order. | configuration, project-model or command-line parsing | REQ-9944 | `tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs::an_interrupted_first_scan_preserves_workspace_config_order` |
-//! | A symlinked workspace reads configuration from its client path. | configuration, project-model or command-line parsing | REQ-9950 | `tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs::a_symlinked_workspace_uses_the_clients_config_ancestors` |
-//! | A config event updates only folders whose nearest configuration changes. | configuration, project-model or command-line parsing | REQ-9950 | `tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs::only_folders_reached_by_a_changed_config_are_updated` |
-//! | Parameter-only live reload updates rule parameters in place without invalidating unrelated checks. | incremental recomputation | REQ-9950 | `tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs::parameter_only_live_reload_updates_in_place_without_invalidating_unrelated_checks` |
-//! | A warm document check emits no memoized analysis query spans. | incremental recomputation | REQ-8875 | `tests/it/invalidation.rs::a_warm_document_check_does_not_execute_memoized_analysis_stages` |
-//! | Logging preserves the incremental recomputation of Java and Kotlin requests. | incremental recomputation | REQ-8875 | `tests/it/invalidation.rs::an_edit_recomputes_nothing_for_another_document` |
-//! | `UriMapper` maps database logical paths and absent create targets under the deepest client workspace root. | a pure data structure or algorithm | REQ-9862 | `tests/crates/vlie-lsp-tests/tests/it/server_public.rs::uri_mapper_maps_database_logical_paths_under_client_roots` |
-//! | Diagnostic `relatedInformation` locations map through the connection's `UriMapper`. | a pure data structure or algorithm | REQ-9862 | `tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs::related_information_maps_locations_through_uri_mapper` |
-//! | Package resolution canonicalizes both candidate source roots and target paths to pick the deepest root. | a pure data structure or algorithm | REQ-9867 | `tests/crates/vlie-lsp-tests/tests/it/handler_file_ops.rs::a_new_file_starts_with_its_package_and_class` |
+//! | Warm completion recovers its cursor without lexing unrelated method bodies. | incremental recomputation | REQ-1345 | `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs::warm_completion_does_not_relex_the_whole_document` |
+//! | Earlier body edits preserve later HIR, sites, inference, and hints while shifting diagnostics and navigation positions. | incremental recomputation | REQ-1158 | `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs::trivia_only_body_edits_leave_declaration_readers_memoized` |
+//! | Shifted Java and Kotlin bodies retain their cyclic and completing inference memos. | incremental recomputation | REQ-1158 | `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs::shifted_cyclic_and_completing_inference_stays_memoized` |
+//! | A warm document check emits no memoized analysis query spans. | incremental recomputation | REQ-8875 | `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs::a_warm_document_check_does_not_execute_memoized_analysis_stages` |
+//! | Logging preserves the incremental recomputation of Java and Kotlin requests. | incremental recomputation | REQ-8875 | `tests/crates/vlie-lsp-tests/tests/it/invalidation.rs::an_edit_recomputes_nothing_for_another_document` |
 //! | Non-increasing document versions preserve the accepted text and revision. | incremental recomputation | REQ-8798 | `tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs::stale_document_changes_do_not_replace_newer_text` |
-//! | Creation guards retain pending paths and release only the matching generation. | a pure data structure or algorithm | REQ-9867 | `tests/crates/vlie-lsp-tests/tests/it/protocol_file_ops_guard.rs::creation_guard_preserves_pending_paths_and_generations` |
-//! | A compilation view's edit carries the physical document's version and encoded ranges. | a pure data structure or algorithm | REQ-8761 | `tests/crates/vlie-lsp-tests/tests/it/session_edits_tests.rs::edit_context_versions_every_compilation_view` |
-//! | Byte positions inside characters and CRLF map to valid protocol coordinates. | a pure data structure or algorithm | REQ-9815 | `tests/crates/vlie-lsp-tests/tests/it/protocol_position.rs::byte_positions_inside_characters_and_crlf_clamp` |
-//! | Unread disk events are retained for discovery. | an error path that no source file can reach | REQ-9868 | `tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs::unread_disk_events_are_retained_for_discovery` |
 //! | File-operation notifications obey the same validated disk rules as watcher events. | incremental recomputation | REQ-9868 | `tests/crates/vlie-lsp-tests/tests/it/wire/workspace_protocol_tests.rs::file_operations_share_disk_validation` |
-//! | Post-index disk rereads keep another connection's overlay authoritative. | concurrency or cancellation | REQ-1085 | `tests/crates/vlie-lsp-tests/tests/it/session_replay.rs::resync_after_indexing_preserves_another_connections_overlay` |
-//! | Ordinary plugin directories stay silent while unreadable and non-regular files log warnings. | an error path that no source file can reach | REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/session_build_prompts.rs::build_prompt_directory_and_failed_read_logging` |
-//! | Shared workspace retirement preserves a surviving connection's report and re-admits it across indexing. | concurrency or cancellation | REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/session_build_prompts.rs::build_prompt_disconnect_preserves_surviving_connection_checks` |
-//! | User configuration edits reload configuration in both sync modes. | configuration, project-model or command-line parsing | REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/session_build_prompts.rs::build_prompt_user_configuration_uses_config_dispatch` |
-//! | A watched build input queues behind disk admission without holding a snapshot, and folder removal releases its observation. | concurrency or cancellation | REQ-1300, REQ-1305, REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/session_build_prompts.rs::build_prompt_watcher_uses_disk_admission_without_a_snapshot` |
-//! | A delayed sync acceptance after folder removal starts no build. | concurrency or cancellation | REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/session_sync_contracts.rs::a_delayed_sync_acceptance_cannot_start_after_folder_removal` |
-//! | A pending file operation defers the whole request handler and releases it on settlement. | concurrency or cancellation | REQ-9868 | `tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs::a_file_operation_barrier_defers_the_whole_handler` |
-//! | A failed rescan releases waiting requests only for its generation. | an error path that no source file can reach | REQ-9868 | `tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs::a_failed_rescan_releases_only_requests_of_its_generation` |
-//! | A file-operation notification that unwinds releases its request barrier. | an error path that no source file can reach | REQ-9942 | `tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs::file_operations_that_unwind_release_waiting_requests` |
-//! | A directory move applies its deletions and arrivals together. | concurrency or cancellation | REQ-9868 | `tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs::a_directory_file_operation_applies_both_halves_together` |
-//! | Buffered watch reports coalesce across batches and reset on discard. | a pure data structure or algorithm | REQ-8633 | `tests/crates/vlie-lsp-tests/tests/it/watch_public.rs::buffered_changes_coalesce_across_reports_and_reset_on_discard` |
-//! | A full watch buffer becomes a rescan of the workspace roots. | a pure data structure or algorithm | REQ-8633 | `tests/crates/vlie-lsp-tests/tests/it/watch_public.rs::watch_coverage_overflow_rereads_external_configuration` |
-//! | A rejected watcher removal leaves the acknowledged registration and native fallback active. | concurrency or cancellation | REQ-8633 | `tests/it/lifecycle.rs::refused_watcher_unregistration_keeps_native_coverage` |
-//! | A removed folder cannot start a sync on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::a_sync_finishing_after_folder_removal_ends_progress_without_a_notice` |
-//! | A superseded sync cannot start a build on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::a_superseded_sync_ends_progress_without_starting_its_build` |
-//! | A refused watcher registration is reported to the editor. | an error path that no source file can reach | REQ-9822 | `tests/it/session.rs::watch_coverage_failed_registration_is_reported` |
-//! | A client that does not read stops the session at its limits, and gets every answer once it reads. | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::a_client_that_does_not_read_stops_the_session` |
-//! | A lifecycle request is dispatched as a request and cannot be cancelled. | concurrency or cancellation | REQ-1299 | `tests/crates/vlie-lsp-tests/tests/it/protocol_concurrency.rs::a_lifecycle_request_is_dispatched_as_one_and_not_cancelled` |
-//! | A cancellation reaches a request that waits behind others. | concurrency or cancellation | REQ-1299 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::cancellation_passes_the_requests_that_wait` |
-//! | A cancellation reaches a request behind output the client does not read. | concurrency or cancellation | REQ-1299 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::cancellation_reaches_a_request_behind_blocked_output` |
-//! | An answer of the client is reached past the limit of requests in flight. | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::a_client_answer_is_reached_past_the_limit_and_in_order` |
-//! | An invalid answer ends the server's request it names. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-lsp-tests/tests/it/protocol_transport.rs::an_invalid_answer_ends_the_request_of_the_server` |
-//! | A report that a message could not be read gets no answer. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-lsp-tests/tests/it/protocol_transport.rs::a_report_of_the_client_is_not_answered` |
-//! | A flood of messages that take no room leaves the handlers and the writer their turn. | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::an_answer_leaves_during_a_flood_of_cancellations` |
-//! | A server request whose caller stopped waiting is forgotten. | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::abandoned_requests_are_forgotten` |
-//! | A session ends in bounded time although its client does not read. | concurrency or cancellation | REQ-9959 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::a_session_ends_although_its_client_does_not_read` |
-//! | Reports and logs give way at the output limit, and responses do not. | concurrency or cancellation | REQ-9812 | `tests/crates/vlie-lsp-tests/tests/it/protocol_limits.rs::reports_and_logs_give_way_at_the_limit` |
-//! | Only the fields LSP types as `uinteger` have its range. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-lsp-tests/tests/it/protocol_uinteger.rs::only_a_uinteger_field_has_the_range_of_one` |
-//! | An edit initializing an open source carries its version. | concurrency or cancellation | REQ-9867 | `tests/it/session.rs::did_create_files_versions_open_empty_buffers` |
-//! | An accepted build change checks trust again when the prompt is answered. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::an_accepted_build_change_does_not_sync_after_trust_revocation` |
-//! | Directory file operations settle before later editor requests compute results. | concurrency or cancellation | REQ-9868 | `tests/it/session.rs::directory_file_operations_settle_before_the_next_request` |
-//! | Malformed lifecycle requests do not advance the session phase. | an error path that no source file can reach | REQ-1296 | `tests/crates/vlie-lsp-tests/tests/it/wire/lifecycle_tests.rs::malformed_lifecycle_requests_leave_the_phase_unchanged` |
-//! | A client can repeat an `initialize` request that was refused for the range of an integer. | an error path that no source file can reach | REQ-1296 | `tests/crates/vlie-lsp-tests/tests/it/wire/lifecycle_tests.rs::an_initialize_request_past_the_range_of_a_uinteger_can_be_repeated` |
-//! | Flat document symbols use the document capability. | configuration, project-model or command-line parsing | REQ-9819 | `tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs::flat_document_symbols_use_the_document_symbol_capability` |
-//! | Code action resolve uses the offer filter. | configuration, project-model or command-line parsing | REQ-9819 | `tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs::resolved_actions_filter_diagnostics_and_preference_like_offered_actions` |
-//! | Dynamic registration uses exact feature capability paths. | configuration, project-model or command-line parsing | REQ-8807 | `tests/crates/vlie-lsp-tests/tests/it/protocol_capabilities.rs::dynamic_registration_is_scoped_to_the_actual_feature_path` |
-//! | Explicit workspace folders override legacy roots. | configuration, project-model or command-line parsing | REQ-9813 | `tests/crates/vlie-lsp-tests/tests/it/server_public.rs::explicit_workspace_folder_selection_takes_precedence_over_legacy_roots` |
-//! | Long UTF-8 lines clamp at byte and character boundaries. | a pure data structure or algorithm | REQ-9815 | `tests/crates/vlie-lsp-tests/tests/it/protocol_position.rs::utf8_offsets_clamp_on_long_lines` |
-//! | URI queries, fragments and NUL bytes cannot name documents. | an error path that no source file can reach | REQ-9810 | `tests/crates/vlie-lsp-tests/tests/it/protocol_uri.rs::uri_paths_do_not_consume_queries_or_fragments` |
-//! | Progress completion and abandonment release cancellation flags. | a pure data structure or algorithm | REQ-9826 | `tests/crates/vlie-lsp-tests/tests/it/session_progress.rs::completed_and_abandoned_progress_release_their_flags` |
-//! | Fallback logging releases the shared session registry before I/O. | concurrency or cancellation | REQ-9956 | `tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs::fallback_stderr_does_not_hold_the_session_registry` |
-//! | Indexing progress percentages clamp even for large counts. | a pure data structure or algorithm | REQ-8808 | `tests/crates/vlie-lsp-tests/tests/it/session_indexing_percentage.rs::indexing_percentage_handles_large_counts_and_clamps` |
-//! | Reloading baseline files in one directory marks one database change. | incremental recomputation | REQ-1269 | `tests/crates/vlie-lsp-tests/tests/it/session_project_config.rs::reloading_directory_baselines_batches_the_database_change` |
+//! | A rejected watcher removal leaves the acknowledged registration and native fallback active. | concurrency or cancellation | REQ-8633 | `tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs::refused_watcher_unregistration_keeps_native_coverage` |
+//! | A removed folder cannot start a sync on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/window.rs::a_sync_finishing_after_folder_removal_ends_progress_without_a_notice` |
+//! | A superseded sync cannot start a build on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/window.rs::a_superseded_sync_ends_progress_without_starting_its_build` |
+//! | A refused watcher registration is reported to the editor. | an error path that no source file can reach | REQ-9822 | `tests/crates/vlie-lsp-tests/tests/it/session.rs::watch_coverage_failed_registration_is_reported` |
+//! | An edit initializing an open source carries its version. | concurrency or cancellation | REQ-9867 | `tests/crates/vlie-lsp-tests/tests/it/session.rs::did_create_files_versions_open_empty_buffers` |
+//! | An accepted build change checks trust again when the prompt is answered. | concurrency or cancellation | REQ-9824 | `tests/crates/vlie-lsp-tests/tests/it/window.rs::an_accepted_build_change_does_not_sync_after_trust_revocation` |
+//! | Directory file operations settle before later editor requests compute results. | concurrency or cancellation | REQ-9868 | `tests/crates/vlie-lsp-tests/tests/it/session.rs::directory_file_operations_settle_before_the_next_request` |
 
 pub mod actions;
 pub mod assist;
-pub mod colors;
+mod colors;
 pub mod commands;
 pub mod completion;
 pub mod debug;
 pub mod file_ops;
-pub mod formatting;
-pub mod hierarchy;
+pub(crate) mod formatting;
+mod hierarchy;
 pub mod inlay;
-pub mod inline_values;
+mod inline_values;
 pub mod lenses;
 pub mod library;
 pub mod navigation;
-pub mod notebooks;
+mod notebooks;
 pub mod pull_diagnostics;
 pub mod refactor_options;
-pub mod rename;
+mod rename;
 pub mod resolve;
 pub mod semantic;
-pub mod structure;
+pub(crate) mod structure;
 pub mod text_search;
 
+pub(crate) use vlie_lsp_protocol::recency;
 pub use vlie_lsp_protocol::{
-    ServerError, bridge, cancellation, capabilities, concurrency, convert, diagnostics, lifecycle,
-    logging, partial, position, protocol, recency, router, transport, uri,
+    ServerError, bridge, cancellation, capabilities, convert, diagnostics, logging, partial,
+    position, protocol, router, transport, uri,
 };
 use vlie_lsp_scheduling::priority;
-use vlie_lsp_session::sync;
-pub use vlie_lsp_session::{
-    delivery, document, executor, idle, refresh, registration, server, session, usages, window,
-    workspace,
-};
+pub(crate) use vlie_lsp_session::{delivery, document, idle, sync};
+pub use vlie_lsp_session::{executor, server, session, window, workspace};
 
 use std::sync::Arc;
 

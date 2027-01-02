@@ -126,6 +126,16 @@ impl NativeWatcher {
         Self::with_factory(tx, keep, NotifyWatchFactory)
     }
 
+    /// Create a new watcher that forwards to `tx` each event `(path, kind)`
+    /// accepted by `keep`, allowing receivers to distinguish deletions of
+    /// entries that are no longer on disk from creations and modifications.
+    pub fn forwarding_with_kind(
+        tx: DiskSender,
+        keep: impl Fn(&Path, ChangeKind) -> bool + Send + Sync + 'static,
+    ) -> notify::Result<Self> {
+        Self::with_factory_and_kind(tx, keep, NotifyWatchFactory)
+    }
+
     /// Create a forwarding watcher using a backend provider. Both startup
     /// fallback and registration-time fallback use the same provider.
     ///
@@ -135,6 +145,20 @@ impl NativeWatcher {
     pub fn with_factory(
         tx: DiskSender,
         keep: impl Fn(&Path) -> bool + Send + Sync + 'static,
+        factory: impl WatchFactory + 'static,
+    ) -> notify::Result<Self> {
+        Self::with_factory_and_kind(tx, move |path, _| keep(path), factory)
+    }
+
+    /// Create a kind-aware forwarding watcher using a backend provider.
+    /// Both startup fallback and registration-time fallback use the same provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns the polling startup error when neither backend can start.
+    pub fn with_factory_and_kind(
+        tx: DiskSender,
+        keep: impl Fn(&Path, ChangeKind) -> bool + Send + Sync + 'static,
         factory: impl WatchFactory + 'static,
     ) -> notify::Result<Self> {
         let watched: Arc<Mutex<Vec<Registration>>> = Arc::default();
@@ -157,7 +181,7 @@ impl NativeWatcher {
                 }
             };
             let emit = |path: PathBuf, kind: ChangeKind| {
-                if keep(&path) {
+                if keep(&path, kind) {
                     // Never blocks the watcher callback thread; a full channel
                     // counts the drop.
                     tx.send(RawFileEvent { path, kind });

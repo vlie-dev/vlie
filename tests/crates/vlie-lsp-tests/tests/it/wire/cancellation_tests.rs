@@ -3,48 +3,7 @@
 
 use async_lsp::{ErrorCode, ResponseError};
 use serde_json::json;
-
-use vlie_lsp_protocol::cancellation::*;
-use vlie_lsp_protocol::capabilities::CapabilityFilter;
-
-#[test]
-fn a_diagnostic_pull_is_server_cancelled() {
-    let filter = CapabilityFilter::new();
-    assert_eq!(
-        cancellation_error("textDocument/diagnostic", &filter).code,
-        SERVER_CANCELLED
-    );
-    assert_eq!(
-        cancellation_error("textDocument/hover", &filter).code,
-        ErrorCode::CONTENT_MODIFIED
-    );
-}
-
-/// REQ-9816: a server cancellation says to ask again. A client reads
-/// `data.retriggerRequest`, and a `null` in place of `data` breaks
-/// Neovim's diagnostic handler.
-#[test]
-fn a_server_cancellation_carries_its_retrigger_data() {
-    let error = cancellation_error("textDocument/diagnostic", &CapabilityFilter::new());
-    assert_eq!(error.data, Some(json!({"retriggerRequest": true})));
-}
-
-/// REQ-9816: semantic tokens are server-cancelled only for a client
-/// that declares `serverCancelSupport`.
-#[test]
-fn semantic_tokens_follow_server_cancel_support() {
-    let without = CapabilityFilter::new();
-    assert_eq!(
-        cancellation_error("textDocument/semanticTokens/full", &without).code,
-        ErrorCode::CONTENT_MODIFIED
-    );
-    let with = CapabilityFilter::new();
-    with.set_client(json!({"textDocument": {"semanticTokens": {"serverCancelSupport": true}}}));
-    assert_eq!(
-        cancellation_error("textDocument/semanticTokens/full", &with).code,
-        SERVER_CANCELLED
-    );
-}
+use vlie_lsp_tests::wire::ServeWire as _;
 
 /// Exercise the cancellation layer's actual response envelopes for
 /// every method that allows server cancellation, including all three
@@ -133,14 +92,6 @@ async fn review_server_cancellation_wire_codes_and_retrigger_data() {
             assert!(response.get("result").is_none());
         }
     }
-}
-
-#[test]
-fn a_propagated_panic_is_not_a_cancellation() {
-    let pending: Box<dyn std::any::Any + Send> = Box::new(salsa::Cancelled::PendingWrite);
-    let propagated: Box<dyn std::any::Any + Send> = Box::new(salsa::Cancelled::PropagatedPanic);
-    assert!(is_cancellation(&*pending));
-    assert!(!is_cancellation(&*propagated));
 }
 
 /// REQ-1297, REQ-9822: a panicking request handler (both synchronous on
@@ -294,7 +245,8 @@ async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
             let mut text = String::new();
             event.record(
                 &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
-                    text.push_str(&format!("{field}={value:?};"));
+                    use std::fmt::Write as _;
+                    let _ = write!(text, "{field}={value:?};");
                 },
             );
             self.0.lock().push(text);

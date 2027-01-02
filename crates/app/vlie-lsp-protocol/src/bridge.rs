@@ -27,7 +27,7 @@ pub struct Client {
 }
 
 /// What every handle on one client shares.
-pub struct Shared {
+pub(crate) struct Shared {
     link: Link,
     filter: Arc<CapabilityFilter>,
     partials: Streams,
@@ -35,7 +35,8 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(filter: Arc<CapabilityFilter>) -> Arc<Self> {
+    /// The state of a client that has declared nothing yet.
+    pub(crate) fn new(filter: Arc<CapabilityFilter>) -> Arc<Self> {
         Arc::new(Self {
             link: Link::default(),
             filter,
@@ -47,7 +48,7 @@ impl Shared {
 
 impl Client {
     /// A handle on the client of a session whose main loop `socket` reaches.
-    pub fn connect(socket: ClientSocket, shared: Arc<Shared>) -> Self {
+    pub(crate) fn connect(socket: ClientSocket, shared: Arc<Shared>) -> Self {
         Client { socket, shared }
     }
 

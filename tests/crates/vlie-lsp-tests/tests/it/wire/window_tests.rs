@@ -1,41 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
-
-use gen_lsp_types::{TraceValue, Uri};
 use serde_json::json;
 
-use vlie_lsp::window::{Trace, log_debug, log_info, trace};
-use vlie_lsp_delivery::window::{TelemetryEvent, show_document};
-use vlie_lsp_tests::wire::Wire;
-
-/// REQ-9829: an event serializes to a name, counts, durations and the
-/// version, and nothing else.
-#[test]
-fn a_telemetry_event_holds_only_counts_durations_and_the_version() {
-    let event = TelemetryEvent {
-        event: "indexed",
-        version: env!("CARGO_PKG_VERSION"),
-        counts: BTreeMap::from([("files", 3)]),
-        durations_ms: BTreeMap::from([("indexing", 12)]),
-    };
-    let value = serde_json::to_value(event).unwrap();
-    let keys: Vec<&str> = value
-        .as_object()
-        .unwrap()
-        .keys()
-        .map(String::as_str)
-        .collect();
-    assert_eq!(keys, ["counts", "durations_ms", "event", "version"]);
-}
-
-#[test]
-fn trace_values_map_to_levels() {
-    assert_eq!(Trace::from_value(&TraceValue::Off), Trace::Off);
-    assert_eq!(Trace::from_value(&TraceValue::Messages), Trace::Messages);
-    assert_eq!(Trace::from_value(&TraceValue::Verbose), Trace::Verbose);
-}
+use vlie_lsp::window::{log_debug, log_info, trace};
 
 #[tokio::test]
 async fn review_window_refused_progress_is_silent_and_telemetry_is_opt_in() {
@@ -96,29 +64,6 @@ async fn review_window_refused_progress_is_silent_and_telemetry_is_opt_in() {
             assert!(event.get("id").is_none());
         }
     }
-}
-
-#[tokio::test]
-async fn review_show_document_uses_focus_and_reports_client_failure() {
-    let (client, mut wire) = Wire::capture();
-    let uri = Uri("file:///workspace/pom.xml".to_owned());
-    show_document(&client, uri.clone());
-    let request = wire
-        .until(|message| message["method"] == "window/showDocument")
-        .await;
-    assert_eq!(request["params"], json!({"uri": uri, "takeFocus": true}));
-    wire.send(json!({"jsonrpc": "2.0", "id": request["id"], "result": {"success": false}}))
-        .await;
-    let warning = wire
-        .until(|message| message["method"] == "window/logMessage")
-        .await;
-    assert_eq!(warning["params"]["type"], 2);
-    assert!(
-        warning["params"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("didn't show a document")
-    );
 }
 
 #[tokio::test]

@@ -53,7 +53,7 @@ type Patterns = BTreeMap<String, Value>;
 
 /// State of the owning connection's registration handshake.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum RegistrationPhase {
+enum RegistrationPhase {
     /// The client has no request awaiting an answer.
     Idle,
     /// The client owes an answer to this request.
@@ -100,28 +100,6 @@ pub struct WatchReply {
     pub request: WatchRequest,
     /// Failure reported by the client or the request timeout.
     pub error: Option<String>,
-}
-
-/// The exact registration state observed by deterministic handoff tests.
-#[cfg(feature = "test-utils")]
-pub struct RegistrationState {
-    /// Latest desired coverage revision.
-    pub desired: u64,
-    /// Confirmed client coverage.
-    pub confirmed: Option<u64>,
-    /// Status of the in-flight handshake.
-    pub phase: RegistrationPhase,
-}
-
-#[cfg(feature = "test-utils")]
-impl ClientCoverage {
-    pub(super) fn state(&self) -> RegistrationState {
-        RegistrationState {
-            desired: self.desired,
-            confirmed: self.confirmed,
-            phase: self.phase,
-        }
-    }
 }
 
 /// Cover what the configuration and the build inputs lead to now. Begin a new

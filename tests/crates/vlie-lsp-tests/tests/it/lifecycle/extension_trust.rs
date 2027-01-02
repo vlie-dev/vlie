@@ -101,12 +101,29 @@ async fn granting_and_revoking_trust_republishes_processor_diagnostics() {
         .await
         .expect("revocation republishes diagnostics");
     assert_eq!(codes(&revoked), ["J06005"], "{revoked}");
-    assert!(!client.skipped.iter().any(|message| {
+    // Granting trust cleared the `extension-trust` condition (REQ-9823), so a
+    // subsequent revocation displays the skipped-extensions notice again.
+    let renotified = client.skipped.iter().any(|message| {
         message["method"] == "window/showMessage"
             && message["params"]["message"]
                 .as_str()
                 .is_some_and(|text| text.contains("Workspace extensions skipped"))
-    }));
+    });
+    if !renotified {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let message = client.notification("window/showMessage").await;
+                if message["params"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Workspace extensions skipped"))
+                {
+                    return;
+                }
+            }
+        })
+        .await
+        .expect("revocation must re-show skipped-extensions notice after trust was granted");
+    }
 }
 
 #[tokio::test]

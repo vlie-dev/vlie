@@ -173,6 +173,55 @@ impl Vfs {
             resolved
         }
     }
+
+    /// Resolves path components left-to-right through existing directory
+    /// symlinks before folding `.` and `..` or appending missing trailing
+    /// segments, keeping a final non-directory file symlink and non-existent
+    /// relative paths intact so watched targets and source roots compare
+    /// consistently.
+    pub fn canonical_target_path(path: &Path) -> PathBuf {
+        let mut resolved = PathBuf::new();
+        for component in path.components() {
+            match component {
+                Component::Prefix(prefix) => resolved.push(prefix.as_os_str()),
+                Component::RootDir => resolved.push(Component::RootDir.as_os_str()),
+                Component::CurDir => {
+                    if resolved.as_os_str().is_empty() && path.components().count() == 1 {
+                        resolved.push(Component::CurDir.as_os_str());
+                        if resolved.is_dir() {
+                            resolved = Self::canonical_path(&resolved);
+                        }
+                    }
+                }
+                Component::ParentDir => {
+                    if matches!(
+                        resolved.components().next_back(),
+                        Some(Component::Normal(_))
+                    ) {
+                        resolved.pop();
+                    } else if !resolved.has_root() {
+                        resolved.push(Component::ParentDir.as_os_str());
+                        if resolved.is_dir() {
+                            resolved = Self::canonical_path(&resolved);
+                        }
+                    }
+                }
+                Component::Normal(segment) => {
+                    resolved.push(segment);
+                    if resolved.is_dir() {
+                        resolved = Self::canonical_path(&resolved);
+                    }
+                }
+            }
+        }
+        if resolved.as_os_str().is_empty() && !path.as_os_str().is_empty() {
+            resolved.push(".");
+            if resolved.is_dir() {
+                resolved = Self::canonical_path(&resolved);
+            }
+        }
+        resolved
+    }
 }
 
 /// Climb upward through `path`'s components until an existing prefix

@@ -19,7 +19,18 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Mapped-page reclamation retains headroom and retries an incomplete release. | error path | REQ-9897 | `tests/crates/vlie-lsp-tests/tests/it/session_mapped_pages.rs::open_store_page_release_leaves_headroom_and_retries` |
+//! | Each idle action comes due at its limit and not before. | a pure data structure or algorithm | REQ-4016 | `tests/crates/vlie-lsp-memory-tests/tests/it/idle.rs::each_action_comes_due_at_its_limit` |
+//! | Every 64th edit sweeps and leaves one allocator purge due. | a pure data structure or algorithm | REQ-4014 | `tests/crates/vlie-lsp-memory-tests/tests/it/idle.rs::every_sixty_fourth_edit_sweeps_and_asks_for_a_purge` |
+//! | A rebuild that can't bring the server under its limit waits for growth. | a pure data structure or algorithm | REQ-9897 | `tests/crates/vlie-lsp-memory-tests/tests/it/idle.rs::a_rebuild_that_cannot_reach_the_limit_waits_for_growth` |
+//! | A limit of zero turns both memory checks off. | configuration, project-model or command-line parsing | REQ-9897 | `tests/crates/vlie-lsp-memory-tests/tests/it/mapped_pages.rs::a_limit_of_zero_releases_nothing` |
+//! | Mapped-page reclamation retains headroom and retries an incomplete release. | an error path that no source file can reach | REQ-9897 | `tests/crates/vlie-lsp-memory-tests/tests/it/mapped_pages.rs::a_release_that_freed_nothing_waits_a_second` |
+//! | A sweep keeps as many diet trees as the user allows. | incremental recomputation | REQ-9897 | `tests/crates/vlie-lsp-memory-tests/tests/it/capacities.rs::a_sweep_keeps_as_many_diet_trees_as_the_user_allows` |
+//! | A flush empties the memos and restores their capacity. | incremental recomputation | REQ-9897 | `tests/crates/vlie-lsp-memory-tests/tests/it/capacities.rs::a_flush_empties_the_memos_and_restores_their_capacity` |
+//! | The ticker parks after the last action, and activity wakes it. | concurrency or cancellation | REQ-4016 | `tests/crates/vlie-lsp-memory-tests/tests/it/ticker.rs::activity_wakes_a_parked_ticker_for_every_quiet_period` |
+//! | A new leader takes the ticker over. | concurrency or cancellation | REQ-4016 | `tests/crates/vlie-lsp-memory-tests/tests/it/ticker.rs::a_new_leader_takes_the_ticker_over` |
+//! | A session gives its memory once until the host's budget holds. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-6222 | `tests/crates/vlie-lsp-memory-tests/tests/it/host_link.rs::a_session_flushes_once_until_the_budget_holds` |
+//! | A request for memory reaches the current leader and stays pending when it left. | a port contract or isolated crate boundary using `vlie-test-mocks` | REQ-6222 | `tests/crates/vlie-lsp-memory-tests/tests/it/host_link.rs::a_request_to_a_leader_that_left_stays_pending` |
+//! | A purge reaches the caller and every analysis worker once. | concurrency or cancellation | REQ-4014 | `tests/crates/vlie-lsp-memory-tests/tests/purge.rs::a_purge_reaches_the_caller_and_every_worker_once` |
 
 pub mod host_link;
 mod mapped_pages;
@@ -103,19 +114,19 @@ impl Default for Idle {
 
 /// The idle timer's activity signal, shared between its writer and timer.
 #[derive(Clone, Default)]
-pub struct IdleWake {
+struct IdleWake {
     parked: Arc<AtomicBool>,
     notify: Arc<Notify>,
 }
 
 impl IdleWake {
     /// Whether all reclamation actions have run in the current quiet period.
-    pub fn is_parked(&self) -> bool {
+    fn is_parked(&self) -> bool {
         self.parked.load(Ordering::Acquire)
     }
 
     /// Wait for writer activity after a parked ticker stops emitting ticks.
-    pub async fn wait(&self) {
+    async fn wait(&self) {
         self.notify.notified().await;
     }
 
@@ -169,16 +180,13 @@ impl Idle {
         self.diet_trees
     }
 
-    /// Whether more ticks can be useful before further activity.
+    /// Park the ticker once no action can come due before the client acts
+    /// again: [`Action::Measure`] is the last tier, and it runs after the
+    /// tier below it.
     pub fn park_if_finished(&self) {
-        if self.finished() {
+        if self.has_completed(Action::Measure) {
             self.wake.park();
         }
-    }
-
-    /// The instant when the current quiet period began.
-    pub fn quiet_since(&self) -> Instant {
-        self.quiet_since
     }
 
     /// The memo capacity budget of the current analysis configuration.
@@ -186,13 +194,8 @@ impl Idle {
         self.budget
     }
 
-    /// The process's resident memory limit in MiB, zero when disabled.
-    pub fn memory_limit(&self) -> usize {
-        self.memory_limit
-    }
-
     /// Update the memory limit and discard any prior pressure verdicts.
-    pub fn set_memory_limit(&mut self, limit: usize) {
+    fn set_memory_limit(&mut self, limit: usize) {
         if limit != self.memory_limit {
             self.memory_limit = limit;
             self.failed_page_release = None;
@@ -206,18 +209,13 @@ impl Idle {
     }
 
     /// Whether an action has already run in the current quiet period.
-    pub fn has_completed(&self, action: Action) -> bool {
+    fn has_completed(&self, action: Action) -> bool {
         self.done.contains(&action)
     }
 
     /// Take the deferred allocator purge, if an edit sweep scheduled one.
     pub fn take_purge(&mut self) -> bool {
         std::mem::take(&mut self.purge_due)
-    }
-
-    /// Signal used by the transport's idle timer.
-    pub fn wake_handle(&self) -> IdleWake {
-        self.wake.clone()
     }
 
     /// Stop ticking on a departed workspace leader's connection.
@@ -272,7 +270,7 @@ impl Idle {
     /// the earliest tier first: a period that reached `Measure` before any
     /// tick was free still flushes or sweeps, on the tick before it measures.
     pub fn due(&self, now: Instant, documents_open: bool) -> Option<Action> {
-        let quiet = now.saturating_duration_since(self.quiet_since());
+        let quiet = now.saturating_duration_since(self.quiet_since);
         let (first, after) = if documents_open {
             (Action::Sweep, SWEEP_AFTER)
         } else {
@@ -282,12 +280,6 @@ impl Idle {
             .into_iter()
             .find(|(action, after)| quiet >= *after && !self.has_completed(*action))
             .map(|(action, _)| action)
-    }
-
-    /// Whether no action can come due before the client acts again:
-    /// `Measure` is the last tier, and it runs after the tier below it.
-    pub fn finished(&self) -> bool {
-        self.has_completed(Action::Measure)
     }
 }
 
@@ -340,6 +332,7 @@ pub fn flush_memos(db: &mut VlieDatabase, restore: MemoBudget, diet_trees: Optio
     set_capacities(db, restore, diet_trees);
     vlie_runtime::memory::purge();
 }
+
 /// Collect the main loop's heap and ask every shared analysis worker to
 /// collect its heap when available.
 pub fn purge_allocator() {
@@ -359,7 +352,7 @@ pub struct IdleTick;
 pub fn start(idle: &mut Idle, client: &Client) {
     idle.stop_ticker();
     let client = client.clone();
-    let wake = idle.wake_handle();
+    let wake = idle.wake.clone();
     let ticker = vlie_runtime::context::spawn(async move {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

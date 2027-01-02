@@ -31,6 +31,30 @@ impl BuildInputs {
         *held = (*held).max(place);
     }
 
+    /// Record an explicitly discovered or declared build input file path.
+    #[must_use]
+    pub fn with_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.add_file(path.into());
+        self
+    }
+
+    /// Record a build directory tree walked under Gradle/Maven (`bazel = false`)
+    /// or Bazel (`bazel = true`) conventions.
+    #[must_use]
+    pub fn with_build_tree(mut self, path: impl Into<PathBuf>, bazel: bool) -> Self {
+        self.add_tree(path.into(), Place::Build { bazel });
+        self
+    }
+
+    /// Record a `buildSrc` plugin directory tree and its `src` subtree.
+    #[must_use]
+    pub fn with_plugin_tree(mut self, path: impl Into<PathBuf>) -> Self {
+        let tree = path.into();
+        self.add_tree(tree.join("src"), Place::PluginSources);
+        self.add_tree(tree, Place::BuildSrc);
+        self
+    }
+
     /// The names of the files a sync reads wherever they are in a build
     /// directory. A pattern is a file name, after the directories right above
     /// it where it names some, and a `*` at one end of the file name stands
@@ -72,11 +96,18 @@ impl BuildInputs {
     /// admitted even outside those trees. `path` is the resolved path.
     #[must_use]
     pub fn admits_file(&self, path: &Path) -> bool {
+        self.admits_file_with(path, vlie_project_model::trust::has_vcs_root_marker)
+    }
+
+    /// Admit `path` against discovered inputs, evaluating nested VCS roots
+    /// through `has_vcs_marker`.
+    #[must_use]
+    pub fn admits_file_with(&self, path: &Path, has_vcs_marker: impl Fn(&Path) -> bool) -> bool {
         self.contains_file(path)
             || self
                 .trees
                 .iter()
-                .any(|(tree, place)| place.reaches_file(tree, path))
+                .any(|(tree, place)| place.reaches_file_with(tree, path, &has_vcs_marker))
     }
 
     /// Admit a conventionally named input before the first discovery has
@@ -89,7 +120,44 @@ impl BuildInputs {
                 .ok()
                 .flatten()
                 .is_some_and(|model| model.build_system.as_deref() == Some("bazel"));
-        Place::Build { bazel }.reaches_file(&root, path)
+        Self::admits_root_file_with(
+            &root,
+            bazel,
+            path,
+            vlie_project_model::trust::has_vcs_root_marker,
+        )
+    }
+
+    /// Admit a conventionally named input under an already-resolved `root`
+    /// using `bazel` and `has_vcs_marker`.
+    #[must_use]
+    pub fn admits_root_file_with(
+        root: &Path,
+        bazel: bool,
+        path: &Path,
+        has_vcs_marker: impl Fn(&Path) -> bool,
+    ) -> bool {
+        Place::Build { bazel }.reaches_file_with(root, path, has_vcs_marker)
+    }
+
+    /// Select the deepest containing folder of `physical` using `resolve` to
+    /// obtain physical directory identity while preserving caller spelling.
+    #[must_use]
+    pub fn folder_holding_with(
+        roots: &[PathBuf],
+        physical: &Path,
+        resolve: impl Fn(&Path) -> PathBuf,
+    ) -> Option<PathBuf> {
+        roots
+            .iter()
+            .filter_map(|root| {
+                let resolved_root = resolve(root);
+                physical
+                    .starts_with(&resolved_root)
+                    .then_some((resolved_root.components().count(), root))
+            })
+            .max_by_key(|(depth, _)| *depth)
+            .map(|(_, root)| root.clone())
     }
 
     /// The build directories, and the directories of the builds' own plugins,

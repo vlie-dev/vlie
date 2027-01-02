@@ -11,10 +11,6 @@ description = "LSP 3.18 protocol types, transport, middleware, capability negoti
 [lints]
 workspace = true
 
-[features]
-## Export protocol-state probes for downstream LSP tests.
-test-utils = []
-
 [dependencies]
 vlie-sync-core = { path = "../../workspace/vlie-sync-core" }
 vlie-project-model = { path = "../../workspace/vlie-project-model" }
@@ -33,15 +29,12 @@ rustc-hash = { workspace = true }
 salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
-smol_str = { workspace = true }
 thiserror = "2"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["compat"] }
 tower = "0.5"
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-config = { path = "../../base/vlie-config" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
 vlie-ipc = { path = "../../base/vlie-ipc" }

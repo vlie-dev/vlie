@@ -37,14 +37,18 @@ impl ServerState {
 /// a new collection through the debounce or save. An internal change retries
 /// on the newer revision.
 pub fn collect(state: &mut ServerState) {
-    if state.workspace.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
+    if state.shutting_down
+        || state.workspace.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic
+    {
         return;
     }
     state.workspace.usages.begin();
     let reruns = vlie_lsp_scheduling::revisions::Reruns::AFTER_INTERNAL;
     crate::executor::spawn_prepared(state, "usage collection", reruns, |state| {
-        let write = IndexWrite::new(&state.workspace.usages, &state.roots, &state.workspace.vfs);
-        Resuming(move |snapshots: &mut Snapshots| write.collect(snapshots))
+        let usages = &state.workspace.usages;
+        let permits = usages.permits(&state.roots, &vlie_core::user_cache_dir());
+        let write = IndexWrite::new(usages, &state.workspace.vfs);
+        Resuming(move |snapshots: &mut Snapshots| write.collect(snapshots, &permits))
     });
 }
 

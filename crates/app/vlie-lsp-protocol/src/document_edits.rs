@@ -45,7 +45,9 @@ pub enum ContentUpdate {
     /// One edit of the original text, with no unchanged character at either
     /// end of the range it replaces.
     Edit {
+        /// The bytes of the original text it replaces.
         range: std::ops::Range<u32>,
+        /// The text it puts there.
         inserted: String,
     },
     /// The whole text: for a batch with a whole-document change, one that

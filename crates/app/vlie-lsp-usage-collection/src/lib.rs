@@ -7,13 +7,42 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Usage collection retires only closed sources and maintains writeback order. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs::review_usage_store_membership_tracks_and_retires_in_order` |
+//! | Sessions over a common folder collect in turn, whatever path names the folder. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::sessions_over_a_common_folder_collect_in_turn` |
+//! | A link to a folder shares its permit. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::a_link_to_a_folder_shares_its_permit` |
+//! | A folder named twice doesn't make a collection wait for itself. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::a_folder_named_twice_needs_one_permit` |
+//! | A second process waits for a held workspace collection permit. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::a_second_process_waits_for_the_workspace` |
+//! | A collection that panics gives its permits back. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::a_collection_that_panics_gives_its_permits_back` |
+//! | A cancelled wait gives back the permits it took. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::a_wait_that_is_cancelled_gives_back_the_permits_it_took` |
+//! | A change ends the wait for a permit. | concurrency or cancellation | REQ-6049 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::a_change_ends_the_wait_for_a_permit` |
+//! | A lock file that can't be opened is an error and no endless wait. | an error path that no source file can reach | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs::a_lock_file_that_cannot_be_opened_is_an_error` |
+//! | A collection holds its permits until its last look at the revision. | concurrency or cancellation | REQ-0773 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs::a_collection_holds_its_permits_from_its_first_look_to_its_last` |
+//! | A file that arrives twice has one place in its store. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/batches.rs::a_file_listed_twice_is_written_once` |
+//! | The files of a store keep their order, and a retired one that comes back goes last. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/batches.rs::a_change_between_batches_keeps_the_first_in_order_of_membership` |
+//! | A burst of deletions keeps the order of the files that stay. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/batches.rs::a_burst_of_deletions_keeps_the_order_of_the_survivors` |
+//! | A burst of membership deletions reclaims allocator memory once retired. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/allocation.rs::collector_membership_reclaims_memory_after_deletion_burst` |
+//! | Only a file gone from disk, database and editor leaves its stores. | incremental recomputation | REQ-6223 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/membership.rs::only_a_file_that_is_gone_from_disk_database_and_editor_retires` |
+//! | Overlapping stores retire closed sources and their views, and keep open ones. | concurrency or cancellation | REQ-6223 | `tests/crates/vlie-lsp-session-tests/tests/it/usages.rs::review_usage_store_membership_tracks_and_retires` |
+//! | An edit outdates the running collection and asks for another. | a pure data structure or algorithm | REQ-3988 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/membership.rs::an_edit_outdates_the_running_collection` |
+//! | A collection that finds nothing new changes no input. | incremental recomputation | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/installation.rs::a_collection_that_finds_nothing_new_changes_no_input` |
+//! | Counts are installed at medium durability. | incremental recomputation | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/installation.rs::counts_are_installed_at_medium_durability` |
+//! | A result for a store that is gone attaches nothing. | concurrency or cancellation | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/installation.rs::a_result_for_a_store_that_is_gone_attaches_nothing` |
+//! | Only the values of a changed file are written. | incremental recomputation | REQ-9909 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs::only_the_values_of_a_changed_file_are_written` |
+//! | An unsaved text is never stored, and the values of its saved text are kept. | incremental recomputation | REQ-6223 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs::an_unsaved_text_is_not_stored_and_its_saved_one_is_kept` |
+//! | Usage lists wait while an unsaved buffer declares something else. | incremental recomputation | REQ-9909 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs::usage_lists_wait_while_an_unsaved_buffer_declares_something_else` |
+//! | A store that takes no write costs neither the counts nor the other folders. | an error path that no source file can reach | REQ-9909 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs::a_store_that_takes_no_write_leaves_the_other_folders_and_the_counts` |
+//! | A collection parses the open file and the bodies its types depend on. | incremental recomputation | REQ-1007 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/write_back.rs::a_collection_parses_the_open_file_and_the_bodies_its_types_depend_on` |
+//! | A folder is written in batches of bounded size. | a pure data structure or algorithm | — | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/batches.rs::a_folder_is_written_in_batches_of_bounded_size` |
+//! | A change ends a run at its next look at the revision. | concurrency or cancellation | REQ-6049 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs::a_change_ends_a_run_at_its_next_look` |
+//! | An edit lands while a write waits for the store. | concurrency or cancellation | REQ-6049 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs::an_edit_lands_while_a_write_waits_for_the_store` |
+//! | An edit cancels a run in each phase. | concurrency or cancellation | REQ-6049 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs::an_edit_cancels_a_run_in_each_phase` |
+//! | The run of a newer revision records the files after the older one. | concurrency or cancellation | REQ-6223 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs::a_newer_run_records_after_the_older_one` |
+//! | Saved declaration comparisons resolve unsaved views in the current storage. | incremental recomputation | REQ-9897 | `tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs::a_run_after_a_rebuild_compares_unsaved_declarations_in_the_new_storage` |
 
 use parking_lot::Mutex;
-use rustc_hash::FxHashMap;
 use salsa::Setter;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::collections::btree_map::Entry;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vlie_core::FileId;
 use vlie_item_tree::persist::CheckoutStore;
@@ -21,9 +50,14 @@ use vlie_lsp_scheduling::revisions::SnapshotVersion;
 use vlie_salsa::{CompletionStats, UsageCounts, VlieDatabase};
 use vlie_vfs::Vfs;
 
-pub mod permits;
+mod permits;
+pub mod store;
 mod turns;
-pub mod write_back;
+mod write_back;
+pub use permits::{Held, Permits};
+pub use store::{
+    CheckoutUsageStore, EncodedBatch, EncodedEntry, ProbedBatch, StorePresence, UsageStore,
+};
 use turns::Turns;
 pub use write_back::IndexWrite;
 
@@ -42,39 +76,24 @@ pub struct Collector {
 /// The files and store of one indexed workspace folder.
 struct WorkspaceStore {
     root: PathBuf,
-    store: Arc<CheckoutStore>,
+    store: Arc<dyn UsageStore>,
     files: StoreFiles,
 }
 
-/// Live file membership with insertion order for writeback. The hash map
-/// makes repeated arrivals cheap, and the ordered map removes a retired ID
-/// without shifting all the still-live IDs.
+/// Live file membership with insertion order for writeback. One map finds a
+/// file's place, and the other removes a retired file without shifting the
+/// live ones. Both give back a retired file's memory, so a burst of
+/// deletions leaves only what the live files need.
 #[derive(Default)]
-pub struct StoreFiles {
-    positions: FxHashMap<FileId, u64>,
+struct StoreFiles {
+    positions: BTreeMap<FileId, u64>,
     ordered: BTreeMap<u64, FileId>,
 }
 
 impl StoreFiles {
-    /// Number of tracked file IDs.
-    pub fn len(&self) -> usize {
-        self.positions.len()
-    }
-
-    /// Whether no file remains tracked.
-    pub fn is_empty(&self) -> bool {
-        self.positions.is_empty()
-    }
-
-    /// Allocation capacity of the membership index for churn assertions.
-    #[cfg(feature = "test-utils")]
-    pub fn position_capacity(&self) -> usize {
-        self.positions.capacity()
-    }
-
     /// Track a file without disturbing its insertion order.
-    pub fn insert(&mut self, file: FileId) {
-        if let std::collections::hash_map::Entry::Vacant(entry) = self.positions.entry(file) {
+    fn insert(&mut self, file: FileId) {
+        if let Entry::Vacant(entry) = self.positions.entry(file) {
             let position = self
                 .ordered
                 .last_key_value()
@@ -84,22 +103,15 @@ impl StoreFiles {
         }
     }
 
-    /// Retire a file and reclaim excess membership capacity.
-    pub fn remove(&mut self, file: FileId) {
+    /// Retire a file, which a later arrival puts at the end again.
+    fn remove(&mut self, file: FileId) {
         if let Some(position) = self.positions.remove(&file) {
             self.ordered.remove(&position);
-            // Return high-water capacity after a deletion burst. Geometric
-            // shrinking keeps total allocation work proportional to churn.
-            if self.positions.capacity() > 64
-                && self.positions.len().saturating_mul(4) < self.positions.capacity()
-            {
-                self.positions.shrink_to_fit();
-            }
         }
     }
 
     /// The files in original insertion order.
-    pub fn iter(&self) -> impl Iterator<Item = &FileId> {
+    fn iter(&self) -> impl Iterator<Item = &FileId> {
         self.ordered.values()
     }
 }
@@ -114,6 +126,7 @@ impl FromIterator<FileId> for StoreFiles {
     }
 }
 
+/// Where the latest usage collection of a workspace stands.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum Collection {
     /// None runs: none started, or the latest delivered its counts.
@@ -132,11 +145,6 @@ impl Collector {
         self.collection = Collection::Idle;
     }
 
-    /// Ordered live file IDs of each attached workspace store.
-    pub fn store_memberships(&self) -> impl Iterator<Item = &StoreFiles> {
-        self.stores.iter().map(|folder| &folder.files)
-    }
-
     /// The current collection state.
     pub fn collection(&self) -> Collection {
         self.collection
@@ -147,18 +155,10 @@ impl Collector {
         self.collection = Collection::Running;
     }
 
-    /// The first store and its file membership for contention tests.
-    #[cfg(feature = "test-utils")]
-    pub fn first_store_for_test(&self) -> (Arc<CheckoutStore>, Vec<FileId>) {
-        let folder = &self.stores[0];
-        (folder.store.clone(), folder.files.iter().copied().collect())
-    }
-
-    /// A live probe of a write waiting on or working in the store.
-    #[cfg(feature = "test-utils")]
-    pub fn writing_probe(&self) -> impl Fn() -> bool + Send + Sync + 'static {
-        let turns = self.turns.clone();
-        move || turns.is_writing()
+    /// The permits a collection of the workspace folders `roots` needs,
+    /// with their lock files in the user cache at `cache`.
+    pub fn permits(&self, roots: &[PathBuf], cache: &Path) -> Permits {
+        Permits::new(self.local_gate.clone(), roots, cache)
     }
 
     /// Whether this workspace has any mapped indexes to reclaim.
@@ -215,12 +215,12 @@ impl Collector {
     }
 
     /// Remember the folder whose saved content and open-file usage indexes are persisted.
-    pub fn add_store(
-        &mut self,
-        root: &std::path::Path,
-        store: Arc<CheckoutStore>,
-        files: Vec<FileId>,
-    ) {
+    pub fn add_store(&mut self, root: &Path, store: Arc<CheckoutStore>, files: Vec<FileId>) {
+        self.add_usage_store(root, Arc::new(CheckoutUsageStore(store)), files);
+    }
+
+    /// Remember a folder backed by an arbitrary [`UsageStore`] implementation.
+    pub fn add_usage_store(&mut self, root: &Path, store: Arc<dyn UsageStore>, files: Vec<FileId>) {
         self.stores.push(WorkspaceStore {
             root: Vfs::canonical_path(root),
             store,
@@ -257,12 +257,12 @@ pub struct UsageCollected {
 
 /// The probe of one folder's store after a collection wrote to it.
 pub struct Refreshed {
-    store: Arc<CheckoutStore>,
+    store: Arc<dyn UsageStore>,
     /// The files probed, and whether the collection wrote a value of each.
     /// What was read through the handle of such a file is outdated even when
     /// the store holds the same tables again.
     files: Vec<(FileId, bool)>,
-    presence: vlie_item_tree::persist::Presence,
+    presence: StorePresence,
 }
 
 /// A current usage result prepared for installation on the writer.
@@ -270,9 +270,9 @@ pub struct UsageInstallation {
     counts: Arc<UsageCounts>,
     counts_changed: bool,
     attachments: Vec<(
-        Arc<CheckoutStore>,
+        Arc<dyn UsageStore>,
         Vec<vlie_salsa::SourceFile>,
-        vlie_item_tree::persist::Presence,
+        StorePresence,
     )>,
 }
 
@@ -285,7 +285,7 @@ impl UsageInstallation {
     /// Apply the already prepared result to the same writer revision.
     pub fn install(self, db: &mut VlieDatabase) {
         for (store, files, presence) in self.attachments {
-            vlie_item_tree::persist::attach(db, &store, &files, &presence);
+            store.attach(db, &files, &presence);
         }
         if self.counts_changed {
             match db.completion_stats() {

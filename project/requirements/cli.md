@@ -795,9 +795,8 @@ decide whether to apply them without re-reading the target source files.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
-- tests:
-  [tests/crates/vlie-lsp-tests/tests/it/session_diagnostics_tests.rs,
-  tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
+- tests: [tests/crates/vlie-ide-tests/tests/it/diagnostics_contract.rs,
+  tests/crates/vlie-lsp-protocol-tests/tests/it/diagnostics.rs,
   tests/crates/vlied-tests/tests/it/diagnostic_reporting_parity_contract.rs,
   tests/crates/vlied-tests/tests/it/diagnostics_engine.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs]
@@ -1202,7 +1201,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/base/vlie-core/src/path.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/session_actor.rs,
   tests/crates/vlie-mcp-tests/tests/it/conformance.rs,
   tests/crates/vlie-mcp-tests/tests/it/result_encoding.rs,
   tests/crates/vlie-script-execution-tests/tests/it/semantic.rs,
@@ -1375,13 +1374,15 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
+- tests: [tests/crates/vlie-lsp-disk-changes-tests/tests/it/events.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/watch.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace.rs,
+  tests/crates/vlie-lsp-watch-tests/tests/it/session_watch.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-project-tests/tests/it/project_config_loading_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/config.rs,
   tests/crates/vlie-project-tests/tests/it/project_format_cache_contract.rs,
   tests/crates/vlie-project-tests/tests/it/model_api/format.rs,
-  tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlied-tests/tests/it/rename_cli_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
   tests/crates/vlied-tests/tests/it/editor_script/sharing.rs]
@@ -1595,14 +1596,13 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/crates/vlie-runtime-tests/tests/it/stage_spans.rs,
+- tests: [tests/crates/vlie-lsp-protocol-tests/tests/it/logging.rs,
+  tests/crates/vlie-runtime-tests/tests/it/stage_spans.rs,
   tests/crates/vlie-tests/tests/it/logging.rs,
   tests/crates/vlie-testsuite/tests/counts.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlied-tests/tests/it/logging_runtime.rs,
   tests/crates/vlied-tests/tests/it/logging_trace_contract.rs,
-  tests/crates/vlie-lsp-tests/tests/it/protocol_log_registry.rs,
-  tests/crates/vlie-lsp-tests/tests/it/protocol_logging.rs,
   tests/crates/vlie-tests/tests/it/daemon/management.rs,
   tests/crates/vlie-tests/tests/it/daemon/address.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
@@ -1731,8 +1731,9 @@ terminated by a newline.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/smoke.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_workspace_settings.rs,
+- tests: [tests/crates/vlie-lsp-protocol-tests/tests/it/settings.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/workspace_settings.rs,
+  tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlied-tests/tests/it/daemon_process_exit_contract.rs]
 
 `vlie lsp --settings-schema` MUST print the LSP server's editor settings

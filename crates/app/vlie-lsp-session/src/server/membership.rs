@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gen_lsp_types::InitializeParams;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -162,6 +163,9 @@ impl ServerState {
                 text_document: gen_lsp_types::TextDocumentIdentifier { uri },
             });
         }
+        // The analysis this editor's documents held is free to go, also
+        // when this quiet period has run all its actions.
+        self.workspace.idle.active(Instant::now());
         if self.workspace.clients.remove(&self.connection_id).is_some() {
             self.workspace.clients_generation += 1;
         }
@@ -175,7 +179,8 @@ impl ServerState {
             .filter(|root| wanted.contains(&Vfs::canonical_path(root)))
             .cloned()
             .collect();
-        if kept.len() != self.workspace.roots.len() {
+        let roots_changed = kept.len() != self.workspace.roots.len();
+        if roots_changed {
             self.workspace.build_prompts.retain_roots(&kept);
             self.workspace.staleness.retain_roots(&kept);
         }
@@ -194,6 +199,11 @@ impl ServerState {
                 }
                 let _ = client.client.emit(RehomeWorkspace);
             }
+        } else if roots_changed
+            && let Some(leader) = self.workspace.leader
+            && let Some(client) = self.workspace.clients.get(&leader)
+        {
+            let _ = client.client.emit(PeerChanged { level: false });
         }
     }
 

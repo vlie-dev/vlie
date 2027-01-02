@@ -11,10 +11,6 @@ description = "LSP session actor, workspace lifecycle, and orchestration of anal
 [lints]
 workspace = true
 
-[features]
-## Export the in-memory wire harness and probes for downstream LSP tests.
-test-utils = ["vlie-lsp-protocol/test-utils", "vlie-lsp-scheduling/test-utils", "vlie-salsa/test-utils", "vlie-lsp-execution/test-utils", "vlie-lsp-usage-collection/test-utils", "vlie-lsp-delivery/test-utils", "vlie-lsp-watch/test-utils"]
-
 [dependencies]
 vlie-ide-edit = { path = "../../ide/vlie-ide-edit" }
 vlie-lsp-workspace-indexing = { path = "../vlie-lsp-workspace-indexing" }
@@ -29,7 +25,6 @@ vlie-ide-diagnostic-reports = { path = "../../ide/vlie-ide-diagnostic-reports" }
 vlie-ide-code-actions = { path = "../../ide/vlie-ide-code-actions" }
 vlie-ide-symbol-queries = { path = "../../ide/vlie-ide-symbol-queries" }
 vlie-workspace-extensions = { path = "../../workspace/vlie-workspace-extensions" }
-vlie-workspace-git = { path = "../../workspace/vlie-workspace-git" }
 async-lsp = { version = "0.2.4", default-features = false, features = ["client-monitor", "stdio", "tokio", "tracing"] }
 futures = "0.3"
 gen-lsp-types = "0.11.0"
@@ -40,19 +35,14 @@ salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 smol_str = { workspace = true }
-tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["compat"] }
 tower = "0.5"
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 vlie-analysis = { path = "../../analysis/vlie-analysis" }
-vlie-config = { path = "../../base/vlie-config" }
 vlie-core = { path = "../../base/vlie-core" }
 vlie-item-tree = { path = "../../frontend/vlie-item-tree" }
 vlie-diagnostics = { path = "../../base/vlie-diagnostics" }
-vlie-ipc = { path = "../../base/vlie-ipc" }
 vlie-lsp-protocol = { path = "../vlie-lsp-protocol" }
 vlie-lsp-scheduling = { path = "../vlie-lsp-scheduling" }
 vlie-lsp-watch = { path = "../vlie-lsp-watch" }

@@ -13,36 +13,15 @@
 use std::ops::ControlFlow;
 
 use async_lsp::{ErrorCode, ResponseError};
-use gen_lsp_types::{
-    TextDocumentContent, TextDocumentContentOptions, TextDocumentContentRequest,
-    TextDocumentContentResult, WorkspaceOptions,
-};
+use gen_lsp_types::{TextDocumentContentRequest, TextDocumentContentResult};
 
+pub use vlie_lsp_editor_state::library_documents::Served;
 use vlie_lsp_editor_state::library_documents::text_hash;
-pub use vlie_lsp_editor_state::library_documents::{Served, extracted_root};
-pub use vlie_lsp_protocol::library_uris::LibraryUris;
 
 use crate::executor::on_snapshot_to_completion;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
-
-/// Put the `vlie-lib` scheme in `workspace` for a client that fetches
-/// content.
-pub fn advertise(state: &ServerState, workspace: &mut WorkspaceOptions) {
-    if declares_content(state) {
-        workspace.text_document_content =
-            Some(TextDocumentContent::Options(TextDocumentContentOptions {
-                schemes: vec![uri::LIBRARY_SCHEME.to_owned()],
-            }));
-    }
-}
-
-/// Whether the client declares `workspace.textDocumentContent`, an object
-/// whose presence is the declaration.
-pub(crate) fn declares_content(state: &ServerState) -> bool {
-    state.client.filter().negotiated().text_document_content
-}
 
 /// The client got `text` for the document at the path.
 struct ContentServed(String, u64);

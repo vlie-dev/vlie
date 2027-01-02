@@ -77,13 +77,6 @@ impl BuildPrompts {
             .filter_map(|(&check, pending)| pending.replay.then_some((check, pending.connection)))
     }
 
-    /// The surviving root scope of an in-flight check.
-    pub fn scope(&self, check: u64) -> Option<&[PathBuf]> {
-        self.pending
-            .get(&check)
-            .map(|pending| pending.roots.as_slice())
-    }
-
     /// Start a report at the captured watch generation, superseding older
     /// reports for the same paths from this connection.
     pub fn start(
@@ -146,8 +139,9 @@ impl BuildPrompts {
     pub fn accepts(&self, check: u64, observation: &Observation) -> bool {
         self.is_latest(check, &observation.reported)
             && self
-                .scope(check)
-                .is_some_and(|roots| roots.contains(&observation.root))
+                .pending
+                .get(&check)
+                .is_some_and(|pending| pending.roots.contains(&observation.root))
     }
 
     /// Retire the observations and check scopes for departed folders. A

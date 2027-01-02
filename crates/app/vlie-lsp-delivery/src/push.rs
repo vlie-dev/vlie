@@ -7,19 +7,23 @@ use crate::descriptors::Descriptors;
 use crate::{Analyzed, Batch, Delivery, WorkingSetView, log_internal_errors};
 use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::VecDeque;
 use std::path::PathBuf;
 use vlie_core::FileId;
 use vlie_lsp_execution::Snapshots;
 use vlie_lsp_protocol::{bridge::Client, diagnostics::FileReport, uri, uri_mapper::OpenDocument};
 
+/// How many closed files one tick rechecks.
 const CLOSED_BATCH: usize = 16;
 
 /// A report produced on a snapshot, tagged with the originating document.
 pub struct ComputedReport {
+    /// The physical file.
     pub file: FileId,
+    /// The client's URI for the file.
     pub uri: Uri,
+    /// The version the report is for, or `None` for a closed file.
     pub version: Option<i32>,
+    /// The file's diagnostics.
     pub report: FileReport,
 }
 
@@ -61,7 +65,6 @@ pub fn compute(
 /// Stop rechecking the closed files outside the working set, which another
 /// editor's reload can change, and clear what the client holds for them
 /// (REQ-9907).
-/// Remove retained reports for closed files outside the working set.
 pub fn prune_excluded(
     delivery: &mut Delivery,
     client: &Client,
@@ -84,11 +87,6 @@ pub fn prune_excluded(
             super::clear(client, uri);
         }
     }
-}
-
-/// Take the next bounded closed-file delivery batch.
-pub fn take_batch(queue: &mut VecDeque<FileId>) -> impl Iterator<Item = FileId> + '_ {
-    queue.drain(..queue.len().min(CLOSED_BATCH))
 }
 
 /// Deliver reports still current for the live editor state.
@@ -148,6 +146,9 @@ pub fn publish_computed(
     }
 }
 
+/// Publish what goes on each build file, unless one of `documents`, the
+/// files the batch reported on, or an open document is that file and holds
+/// it in its own list, and clear a build file that no longer has any.
 pub fn publish_descriptors(
     delivery: &mut Delivery,
     client: &Client,
@@ -208,15 +209,15 @@ impl Delivery {
         open: &FxHashMap<PathBuf, OpenDocument>,
         working_set: &WorkingSetView<'_>,
     ) -> Vec<crate::Target> {
-        let admitted = vlie_ide_diagnostic_reports::DiagnosticScope::new()
-            .with_open(open.values().map(|doc| doc.file))
-            .with_reported(
-                self.prior_diagnostics
-                    .keys()
-                    .copied()
-                    .filter(|&file| working_set.contains(file)),
-            );
-        take_batch(&mut self.closed)
+        let open: FxHashSet<_> = open.values().map(|doc| doc.file).collect();
+        let admitted = vlie_ide_diagnostic_reports::DiagnosticScope::new().with_reported(
+            self.prior_diagnostics
+                .keys()
+                .copied()
+                .filter(|file| !open.contains(file) && working_set.contains(*file)),
+        );
+        self.closed
+            .drain(..self.closed.len().min(CLOSED_BATCH))
             .filter_map(|file| {
                 Some(crate::Target {
                     file,

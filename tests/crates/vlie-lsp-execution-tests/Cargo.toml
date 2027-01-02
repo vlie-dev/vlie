@@ -1,0 +1,32 @@
+[package]
+name = "vlie-lsp-execution-tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "Analysis start, resuming lease, and disk worker admission contract tests."
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+async-lsp = { version = "0.2.4", default-features = false }
+futures = "0.3"
+gen-lsp-types = "0.11.0"
+parking_lot = { workspace = true }
+tokio = { version = "1", features = ["io-util", "macros", "rt", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+vlie-core = { path = "../../../crates/base/vlie-core" }
+vlie-lsp-execution = { path = "../../../crates/app/vlie-lsp-execution" }
+vlie-lsp-protocol = { path = "../../../crates/app/vlie-lsp-protocol" }
+vlie-lsp-scheduling = { path = "../../../crates/app/vlie-lsp-scheduling" }
+vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
+vlie-salsa = { path = "../../../crates/base/vlie-salsa" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false, features = ["scheduling"] }
+vlie-test-support = { path = "../vlie-test-support" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

@@ -203,15 +203,16 @@ requests.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/daemon.rs,
+- tests:
+  [tests/crates/vlie-lsp-session-tests/tests/it/disk_sync_command.rs,
+  tests/crates/vlie-tests/tests/it/daemon.rs,
   tests/crates/vlied-tests/tests/it/workspace_recovery_contract.rs,
   tests/crates/vlie-salsa-tests/tests/it/call_cancellation.rs,
   tests/crates/vlied-tests/tests/it/workspace_session_engine.rs,
   tests/crates/vlied-tests/tests/it/editor_transaction_revision_contract/sharing.rs,
   tests/crates/vlied-tests/tests/it/editor_script/sharing.rs,
   tests/crates/vlie-tests/tests/it/daemon/mcp.rs,
-  tests/crates/vlie-tests/tests/it/daemon/management.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_command_refresh.rs]
+  tests/crates/vlie-tests/tests/it/daemon/management.rs]
 
 A daemon's answer about a file no editor holds unsaved MUST reflect
 every change to it written to disk before the call was sent, including
@@ -229,13 +230,15 @@ unsaved overlay is open.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/lsp_process.rs,
+- tests: [tests/crates/vlie-lsp-editor-state-tests/tests/it/overlays.rs,
+  tests/crates/vlie-lsp-editor-state-tests/tests/it/read_selection.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/session.rs,
+  tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/backpressure.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/recovery.rs,
   tests/crates/vlie-tests/tests/it/lsp_process/overlays.rs,
   tests/crates/vlie-tests/tests/it/editor_bridge.rs,
   tests/crates/vlie-tests/tests/it/editor_replay.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session/command_turns.rs,
   tests/crates/vlied-tests/tests/it/daemon_control_contract.rs,
   tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
   tests/crates/vlied-tests/tests/it/daemon_mcp_host_contract.rs,
@@ -395,7 +398,8 @@ binary's cache and corrupt concurrent writes from a running process.
 - revised: 2026-12-25
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-lsp-tests/tests/it/session_usage_contracts.rs,
+  [tests/crates/vlie-lsp-usage-collection-tests/tests/it/permits.rs,
+  tests/crates/vlie-lsp-usage-collection-tests/tests/it/turns.rs,
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/daemon/upgrade.rs,
   tests/crates/vlie-tests/tests/it/daemon_e2e.rs]

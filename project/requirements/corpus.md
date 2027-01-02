@@ -458,7 +458,8 @@ including Kotlin source-set refinement.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
+  [tests/crates/vlie-lsp-disk-changes-tests/tests/it/membership.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/placement.rs,

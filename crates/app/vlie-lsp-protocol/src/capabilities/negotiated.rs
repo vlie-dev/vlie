@@ -124,7 +124,7 @@ pub struct Negotiated {
 
 impl Negotiated {
     /// Negotiate `capabilities`, as the client sent them.
-    pub fn of(capabilities: &Value) -> Self {
+    pub(super) fn of(capabilities: &Value) -> Self {
         let declares = |path: &[&str]| -> bool {
             at(capabilities, path)
                 .and_then(Value::as_bool)
@@ -345,7 +345,7 @@ impl Negotiated {
 
     /// Whether the client registers the feature under `capability`, such
     /// as `["textDocument", "hover"]`, dynamically.
-    pub fn registers_dynamically(&self, capability: &[&str]) -> bool {
+    pub(crate) fn registers_dynamically(&self, capability: &[&str]) -> bool {
         self.dynamic_registration.contains(&capability)
     }
 

@@ -14,17 +14,15 @@ use vlie_lsp_protocol::bridge::Client;
 use vlie_lsp_protocol::window_log as window;
 use vlie_sync_dispatch::BuildInputs;
 use vlie_vfs::{
-    BackgroundScanner, CoalescedEvents, Debouncer, DiskSender, NativeWatcher, RawFileEvent,
-    ScanSnapshot, ScanTrigger, ScannerHandle, Vfs,
+    BackgroundScanner, ChangeKind, CoalescedEvents, Debouncer, DiskReceiver, DiskSender,
+    NativeWatcher, RawFileEvent, ScanSnapshot, ScanTrigger, ScannerHandle, Vfs,
 };
 mod registration;
 use registration::ClientCoverage;
-#[cfg(feature = "test-utils")]
-pub use registration::RegistrationState;
-pub use registration::{RegistrationPhase, WatchReply, WatchRequest, registration_finished};
+pub use registration::{WatchReply, WatchRequest, registration_finished};
 
 /// Default interval between background scanner passes.
-const DEFAULT_SCANNER_INTERVAL: Duration = Duration::from_secs(30);
+pub const DEFAULT_SCANNER_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Default number of scanner passes between discovery walks (30 s × 2 = 60 s).
 const DEFAULT_SCANNER_WALK_EVERY_N_CYCLES: u64 = 2;
@@ -32,24 +30,178 @@ const DEFAULT_SCANNER_WALK_EVERY_N_CYCLES: u64 = 2;
 /// The most events the buffer of changes made during indexing holds. A
 /// buffer past it records loss and requests complete watch recovery, so a
 /// very long scan never grows the buffer without bound.
-pub const MAX_BUFFERED_EVENTS: usize = 65_536;
+const MAX_BUFFERED_EVENTS: usize = 65_536;
+
+/// Filter predicate deciding whether a native file event is forwarded to the
+/// disk batcher.
+pub type NativeFilter = Arc<dyn Fn(&Path, ChangeKind) -> bool + Send + Sync>;
+
+/// Callback delivering a coalesced batch of raw disk events to the session.
+pub type BatchEmitter = Box<dyn FnMut(Vec<RawFileEvent>) -> bool + Send>;
+
+/// Callback requesting the current VFS snapshot from the session loop.
+pub type SnapshotRequester =
+    Arc<dyn Fn(std::sync::mpsc::SyncSender<ScanSnapshot>) -> bool + Send + Sync>;
+
+/// Settings passed when starting the background scanner for a watch generation.
+pub struct ScannerSettings {
+    /// Workspace folder roots to scan.
+    pub roots: Vec<PathBuf>,
+    /// Interval between passes when no explicit trigger is installed.
+    pub interval: Duration,
+    /// Number of passes between full discovery walks.
+    pub walk_every_n_cycles: u64,
+    /// Optional manual trigger replacing the periodic interval.
+    pub trigger: Option<ScanTrigger>,
+}
+
+/// Running native watch handle; dropping stops native observation.
+pub trait NativeWatchHandle: Send {
+    /// Watch a directory tree recursively.
+    fn watch_tree(&mut self, path: &Path) -> Result<(), String>;
+
+    /// Watch a single file (via its parent directory).
+    fn watch_file(&mut self, path: &Path) -> Result<(), String>;
+}
+
+/// Running background scanner handle; dropping stops scanning.
+pub trait BackgroundScanHandle: Send {}
+
+/// Outside-system runtime port for disk batching, native file watching,
+/// background source scanning, and workspace trust queries.
+pub trait WatchRuntime: Send + Sync {
+    /// Start the disk batcher consuming `rx` and forwarding coalesced batches
+    /// to `emit`.
+    fn start_batcher(
+        &self,
+        rx: DiskReceiver,
+        debouncer: Debouncer,
+        emit: BatchEmitter,
+    ) -> Result<(), String>;
+
+    /// Start a native file watcher forwarding events accepted by `keep` into
+    /// `sink`.
+    fn start_native_watcher(
+        &self,
+        sink: DiskSender,
+        keep: NativeFilter,
+    ) -> Result<Box<dyn NativeWatchHandle>, String>;
+
+    /// Start the background source scanner feeding `sink` and requesting VFS
+    /// snapshots through `request_snapshot`.
+    fn start_scanner(
+        &self,
+        vfs: &Vfs,
+        sink: DiskSender,
+        settings: ScannerSettings,
+        request_snapshot: SnapshotRequester,
+    ) -> Result<Box<dyn BackgroundScanHandle>, String>;
+
+    /// Query whether `root` is trusted in the external trust store.
+    fn is_workspace_trusted(&self, root: &Path, config_dir: Option<&Path>) -> bool;
+}
+
+struct SystemNativeWatch(NativeWatcher);
+
+impl NativeWatchHandle for SystemNativeWatch {
+    fn watch_tree(&mut self, path: &Path) -> Result<(), String> {
+        self.0.watch(path).map_err(|e| e.to_string())
+    }
+
+    fn watch_file(&mut self, path: &Path) -> Result<(), String> {
+        self.0.watch_file(path).map_err(|e| e.to_string())
+    }
+}
+
+struct SystemScanHandle {
+    _handle: ScannerHandle,
+}
+
+impl BackgroundScanHandle for SystemScanHandle {}
+
+/// Production [`WatchRuntime`] backed by OS watchers, threads, and the
+/// per-user workspace trust file on disk.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SystemWatchRuntime;
+
+impl WatchRuntime for SystemWatchRuntime {
+    fn start_batcher(
+        &self,
+        rx: DiskReceiver,
+        debouncer: Debouncer,
+        emit: BatchEmitter,
+    ) -> Result<(), String> {
+        vlie_vfs::spawn_disk_batcher(rx, debouncer, emit)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    fn start_native_watcher(
+        &self,
+        sink: DiskSender,
+        keep: NativeFilter,
+    ) -> Result<Box<dyn NativeWatchHandle>, String> {
+        NativeWatcher::forwarding_with_kind(sink, move |path, kind| keep(path, kind))
+            .map(|watcher| Box::new(SystemNativeWatch(watcher)) as Box<dyn NativeWatchHandle>)
+            .map_err(|e| e.to_string())
+    }
+
+    fn start_scanner(
+        &self,
+        vfs: &Vfs,
+        sink: DiskSender,
+        settings: ScannerSettings,
+        request_snapshot: SnapshotRequester,
+    ) -> Result<Box<dyn BackgroundScanHandle>, String> {
+        let (snapshot_tx, snapshot_rx) = std::sync::mpsc::sync_channel(16);
+        std::thread::Builder::new()
+            .name("vlie-lsp-snapshot-bridge".to_owned())
+            .spawn(move || {
+                while let Ok(reply) = snapshot_rx.recv() {
+                    if !request_snapshot(reply) {
+                        return;
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+
+        let discover = vlie_workspace::discover_sources(settings.roots.clone(), vfs.disk_reader());
+        let mut scanner = BackgroundScanner::new(discover, sink, snapshot_tx)
+            .with_roots(settings.roots)
+            .with_interval(settings.interval)
+            .with_walk_every_n_cycles(settings.walk_every_n_cycles);
+        if let Some(trigger) = settings.trigger {
+            scanner = scanner.with_trigger(trigger);
+        }
+        scanner
+            .spawn()
+            .map(|handle| {
+                Box::new(SystemScanHandle { _handle: handle }) as Box<dyn BackgroundScanHandle>
+            })
+            .map_err(|e| e.to_string())
+    }
+
+    fn is_workspace_trusted(&self, root: &Path, config_dir: Option<&Path>) -> bool {
+        vlie_sync_dispatch::is_workspace_trusted_in(root, config_dir)
+    }
+}
 
 /// The server's own change sources and the generation they report under.
 pub struct Watch {
+    /// Outside-system runtime port for watchers, batchers, scanners, and trust.
+    runtime: Arc<dyn WatchRuntime>,
     /// The generation every event of the running sources carries; a reload
     /// advances it.
     generation: u64,
     coverage: Option<ClientCoverage>,
     /// Native coverage during handoffs and for clients that cannot watch.
     /// Dropping the handle stops it.
-    native: Option<NativeWatcher>,
+    native: Option<Box<dyn NativeWatchHandle>>,
     native_targets: Option<NativeTargets>,
     /// The background scanner; dropping its handle stops the thread.
-    scanner: Option<ScannerHandle>,
+    scanner: Option<Box<dyn BackgroundScanHandle>>,
     /// How the disk batcher groups the watcher's and scanner's events.
     debouncer: Debouncer,
-    /// How often the scanner runs a pass when no trigger paces it.
-    scanner_interval: Duration,
     /// How many scanner passes run between discovery walks.
     walk_every_n_cycles: u64,
     /// What runs each scanner pass instead of its interval, when set.
@@ -88,14 +240,21 @@ impl Drop for Watch {
 
 impl Default for Watch {
     fn default() -> Self {
+        Self::with_runtime(Arc::new(SystemWatchRuntime))
+    }
+}
+
+impl Watch {
+    /// Create a watch coordinator backed by `runtime`.
+    pub fn with_runtime(runtime: Arc<dyn WatchRuntime>) -> Self {
         Watch {
+            runtime,
             generation: 0,
             coverage: None,
             native: None,
             native_targets: None,
             scanner: None,
             debouncer: Debouncer::with_defaults(),
-            scanner_interval: DEFAULT_SCANNER_INTERVAL,
             walk_every_n_cycles: DEFAULT_SCANNER_WALK_EVERY_N_CYCLES,
             trigger: None,
             sink: None,
@@ -111,9 +270,7 @@ impl Default for Watch {
             extension_trust: Arc::default(),
         }
     }
-}
 
-impl Watch {
     /// Whether a transport owns watch coverage.
     pub fn has_coverage(&self) -> bool {
         self.coverage.is_some()
@@ -223,48 +380,6 @@ impl Watch {
         )
     }
 
-    /// Whether the background scanner runs.
-    #[cfg(feature = "test-utils")]
-    pub fn scanner_running(&self) -> bool {
-        self.scanner.is_some()
-    }
-
-    /// Observe the registration handshake without changing the watch state.
-    #[cfg(feature = "test-utils")]
-    pub fn registration_state(&self) -> Option<RegistrationState> {
-        self.coverage.as_ref().map(ClientCoverage::state)
-    }
-
-    /// Observe actual native coverage for downstream deterministic tests.
-    #[cfg(feature = "test-utils")]
-    pub fn native_running(&self) -> bool {
-        self.native.is_some()
-    }
-
-    /// Observe the installed native watch targets.
-    #[cfg(feature = "test-utils")]
-    pub fn native_targets(&self) -> Option<&NativeTargets> {
-        self.native_targets.as_ref()
-    }
-
-    /// Observe whether the trust monitor has been started.
-    #[cfg(feature = "test-utils")]
-    pub fn trust_monitor_running(&self) -> bool {
-        self.trust_check.is_some()
-    }
-
-    /// Observe the number of coalesced events held during indexing.
-    #[cfg(feature = "test-utils")]
-    pub fn buffered_len(&self) -> usize {
-        self.buffered.len()
-    }
-
-    /// Observe whether indexing must recover coverage after event loss.
-    #[cfg(feature = "test-utils")]
-    pub fn buffered_loss(&self) -> bool {
-        self.buffered_loss
-    }
-
     /// Drop the buffered changes, because a scan that reads the disk after
     /// them replaces what they would have changed.
     pub fn discard_buffered(&mut self) {
@@ -275,11 +390,6 @@ impl Watch {
     /// Override the debouncer that batches disk events.
     pub fn set_debouncer(&mut self, debouncer: Debouncer) {
         self.debouncer = debouncer;
-    }
-
-    /// Override the interval between scanner passes.
-    pub fn set_scanner_interval(&mut self, interval: Duration) {
-        self.scanner_interval = interval;
     }
 
     /// Override how many scanner passes run between discovery walks.
@@ -315,11 +425,11 @@ impl Watch {
         *self.config.write() = config;
         let generation = self.generation;
         let transport = self.client(client);
-        let emit = move |events: Vec<RawFileEvent>| {
+        let emit: BatchEmitter = Box::new(move |events: Vec<RawFileEvent>| {
             transport.emit(DiskChanged { generation, events }).is_ok()
-        };
-        match vlie_vfs::spawn_disk_batcher(disk_rx, self.debouncer, emit) {
-            Ok(_) => {
+        });
+        match self.runtime.start_batcher(disk_rx, self.debouncer, emit) {
+            Ok(()) => {
                 self.sink = Some(disk_tx);
                 registration::coverage_changed(self, roots, client);
             }
@@ -329,6 +439,8 @@ impl Watch {
             }
         }
     }
+
+    /// Cover what the configuration names `now`, without a new generation.
     pub fn refresh_config(&mut self, roots: &[PathBuf], client: &Client, mut now: ConfigWatch) {
         {
             let mut current = self.config.write();
@@ -350,6 +462,8 @@ impl Watch {
         }
     }
 
+    /// Cover each folder's build `inputs`, as the latest freshness check found
+    /// them. Returns whether places beyond the folders' patterns changed.
     pub fn watch_inputs(
         &mut self,
         roots: &[PathBuf],
@@ -379,16 +493,18 @@ impl Watch {
         }
         let client = self.client(client);
         let installed = self.extension_trust.clone();
+        let runtime = Arc::clone(&self.runtime);
         let generation = self.generation;
         self.trust_check = Some(vlie_runtime::context::spawn(async move {
             let mut ticks = tokio::time::interval(TRUST_CHECK_INTERVAL);
             ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 ticks.tick().await;
+                let runtime = Arc::clone(&runtime);
                 let root = root.clone();
                 let config_dir = config_dir.clone();
                 let Ok(trusted) = tokio::task::spawn_blocking(move || {
-                    vlie_sync_dispatch::is_workspace_trusted_in(&root, config_dir.as_deref())
+                    runtime.is_workspace_trusted(&root, config_dir.as_deref())
                 })
                 .await
                 else {
@@ -409,6 +525,7 @@ const TRUST_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 /// A periodic check of the external per-user trust list.
 pub struct TrustCheck {
+    /// Generation of the watch that polled the list.
     pub generation: u64,
 }
 
@@ -491,33 +608,27 @@ pub fn snapshot_requested(
 }
 
 /// Watch every folder with the server's own watcher, feeding `disk_tx`.
-/// Returns `true` if the watcher started.
-fn watch_natively(
-    watch: &mut Watch,
-    roots: &[PathBuf],
-    client: &Client,
-    disk_tx: DiskSender,
-) -> bool {
+fn watch_natively(watch: &mut Watch, roots: &[PathBuf], client: &Client, disk_tx: DiskSender) {
     // The extensions' configuration files pass too, and each imported file
     // no folder holds is watched itself, never its directory's tree
     // (REQ-1497).
     let config = watch.config.clone();
     let targets = NativeTargets::of(roots, &config.read(), &watch.input_watch);
     if watch.native_targets.as_ref() == Some(&targets) {
-        return true;
+        return;
     }
     let root_paths: Vec<_> = roots
         .iter()
         .flat_map(|root| [root.clone(), Vfs::canonical_path(root)])
         .collect();
     let inputs = watch.inputs.clone();
-    let keep = move |path: &Path| {
+    let keep: NativeFilter = Arc::new(move |path: &Path, kind: ChangeKind| {
         if inputs.read().iter().any(|inputs| inputs.affected_by(path)) {
             return true;
         }
-        config.read().covers_native_event(&root_paths, path)
-    };
-    let mut watcher = match NativeWatcher::forwarding(disk_tx, keep) {
+        config.read().covers_native_event(&root_paths, path, kind)
+    });
+    let mut watcher = match watch.runtime.start_native_watcher(disk_tx, keep) {
         Ok(watcher) => watcher,
         Err(e) => {
             window::log_error(
@@ -526,12 +637,12 @@ fn watch_natively(
                     "the file watcher didn't start, so changes on disk reach the server only through the editor and the background scanner: {e}"
                 ),
             );
-            return false;
+            return;
         }
     };
     let mut complete = true;
     for root in &targets.trees {
-        if let Err(e) = watcher.watch(root) {
+        if let Err(e) = watcher.watch_tree(root) {
             complete = false;
             window::log_error(
                 client,
@@ -550,58 +661,39 @@ fn watch_natively(
     }
     watch.native_targets = complete.then_some(targets);
     watch.native = Some(watcher);
-    true
 }
 
 /// Spawn [`BackgroundScanner`] over every folder, discovering new sources
 /// as indexing does, feeding `disk_tx` and asking the main loop for the
-/// VFS's snapshot. Returns `true` if the scanner started.
+/// VFS's snapshot.
 fn spawn_background_scanner(
     watch: &mut Watch,
     roots: &[PathBuf],
     client: &Client,
     vfs: &Vfs,
     disk_tx: DiskSender,
-) -> bool {
+) {
     if roots.is_empty() {
-        return false;
+        return;
     }
     let generation = watch.generation;
-    let (snapshot_tx, snapshot_rx) = std::sync::mpsc::sync_channel(16);
     let transport = watch.client(client);
-    let bridge = std::thread::Builder::new()
-        .name("vlie-lsp-snapshot-bridge".to_owned())
-        .spawn(move || {
-            while let Ok(reply) = snapshot_rx.recv() {
-                if transport
-                    .emit(ScannerSnapshotRequested { generation, reply })
-                    .is_err()
-                {
-                    return;
-                }
-            }
-        });
-    if let Err(e) = bridge {
-        window::log_error(client, format!("the background scanner didn't start: {e}"));
-        return false;
-    }
-
-    let discover = vlie_workspace::discover_sources(roots.to_vec(), vfs.disk_reader());
-    let mut scanner = BackgroundScanner::new(discover, disk_tx, snapshot_tx)
-        .with_roots(roots.to_vec())
-        .with_interval(watch.scanner_interval)
-        .with_walk_every_n_cycles(watch.walk_every_n_cycles);
-    if let Some(trigger) = &watch.trigger {
-        scanner = scanner.with_trigger(trigger.clone());
-    }
-    match scanner.spawn() {
-        Ok(handle) => {
-            watch.scanner = Some(handle);
-            true
-        }
-        Err(e) => {
-            window::log_error(client, format!("the background scanner didn't start: {e}"));
-            false
-        }
+    let request_snapshot: SnapshotRequester = Arc::new(move |reply| {
+        transport
+            .emit(ScannerSnapshotRequested { generation, reply })
+            .is_ok()
+    });
+    let settings = ScannerSettings {
+        roots: roots.to_vec(),
+        interval: DEFAULT_SCANNER_INTERVAL,
+        walk_every_n_cycles: watch.walk_every_n_cycles,
+        trigger: watch.trigger.clone(),
+    };
+    match watch
+        .runtime
+        .start_scanner(vfs, disk_tx, settings, request_snapshot)
+    {
+        Ok(handle) => watch.scanner = Some(handle),
+        Err(e) => window::log_error(client, format!("the background scanner didn't start: {e}")),
     }
 }

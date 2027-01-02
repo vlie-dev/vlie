@@ -46,7 +46,7 @@ pub fn republished_on_save(
 
 /// The declaration hash of the open document `file`, or `None` when the
 /// database doesn't hold it.
-pub fn declaration_hash(
+pub(crate) fn declaration_hash(
     db: &VlieDatabase,
     file: FileId,
 ) -> Option<vlie_ide_invalidation::DeclarationHash> {

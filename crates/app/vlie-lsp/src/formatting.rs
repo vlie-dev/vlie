@@ -26,7 +26,7 @@ use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
 
-pub use vlie_lsp_editor_state::format_configs::{WorkspaceFormats, import_layout};
+pub(crate) use vlie_lsp_editor_state::format_configs::{WorkspaceFormats, import_layout};
 
 /// What a formatting request needs to resolve its document's settings.
 /// Building it reads nothing; [`FormatRequest::options`] reads the

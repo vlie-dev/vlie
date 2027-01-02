@@ -62,7 +62,7 @@ conflict and shadowing validation.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/session_gates.rs,
+- tests: [tests/crates/vlie-lsp-session-tests/tests/it/session_gate.rs,
   tests/crates/vlie-script-execution-tests/tests/it/edit_merge.rs,
   tests/crates/vlie-script-execution-tests/tests/it/semantic.rs,
   tests/crates/vlied-tests/tests/it/editor_script/gate.rs,
@@ -189,11 +189,13 @@ silently overwritten.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/crates/vlie-tests/tests/it/unsaved_buffers.rs,
+- tests:
+  [tests/crates/vlie-lsp-editor-state-tests/tests/it/versioned_edits.rs,
+  tests/crates/vlie-lsp-session-tests/tests/it/session_actor.rs,
+  tests/crates/vlie-tests/tests/it/unsaved_buffers.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions.rs,
   tests/crates/vlie-tests/tests/it/unsaved_buffers/transactions/snapshots.rs,
   tests/crates/vlie-workspace-writes-tests/tests/it/write.rs,
-  tests/crates/vlie-lsp-tests/tests/it/session_actor_contracts.rs,
   tests/crates/vlied-tests/tests/it/daemon_editors_contract.rs,
   tests/crates/vlied-tests/tests/it/editor_buffer_query_contract.rs]
 
@@ -608,7 +610,7 @@ diagnostic overlaps the requested cursor or selection.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-lsp-tests/tests/it/handler_actions.rs]
+- tests: [tests/crates/vlie-lsp-tests/tests/it/actions.rs]
 
 When the client supports code action literals but neither lazy edit
 resolution nor `workspace/applyEdit`, the server MUST include each
