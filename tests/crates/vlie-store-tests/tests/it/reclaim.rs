@@ -68,13 +68,39 @@ fn file(path: &str, content: u8) -> FileReference {
     }
 }
 
-fn retire(stored: &[u8], holders: &FxHashSet<CheckoutId>) -> Result<Option<Vec<u8>>, StoreError> {
-    let left: Vec<u8> = stored
+/// Retire synthetic claims by their complete checkout identities.
+pub(super) fn retire_checkout_claims(
+    stored: &[u8],
+    holders: &FxHashSet<CheckoutId>,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    let (claims, remainder) = stored.as_chunks::<16>();
+    if !remainder.is_empty() {
+        return Err(StoreError::Corrupt {
+            table: Table::Usage.name(),
+        });
+    }
+    let left: Vec<u8> = claims
         .iter()
+        .filter(|claim| holders.contains(*claim))
+        .flatten()
         .copied()
-        .filter(|claim| holders.iter().any(|holder| holder[0] == *claim))
         .collect();
     Ok((!left.is_empty()).then_some(left))
+}
+
+/// Two checkout IDs can share their first byte without sharing ownership.
+#[test]
+fn retiring_claims_distinguishes_checkout_ids_with_the_same_prefix() {
+    let kept: CheckoutId = [15; 16];
+    let mut dropped = kept;
+    dropped[15] = 16;
+    let claims = [kept, dropped];
+    let holders = FxHashSet::from_iter([kept]);
+
+    assert_eq!(
+        retire_checkout_claims(claims.as_flattened(), &holders).unwrap(),
+        Some(kept.to_vec())
+    );
 }
 
 /// A renamed file keeps its content entry, which the new path shares, and
@@ -113,25 +139,29 @@ fn reclaim_retires_the_claims_of_checkouts_that_gave_a_content_up() {
     let fixture = Fixture::new();
     let (main, linked) = (fixture.checkout("main"), fixture.checkout("linked"));
     let (old, new) = (file("A.java", 1), file("A.java", 2));
-    let claims = [main.id()[0], linked.id()[0]];
-    assert_ne!(claims[0], claims[1], "two ids of one first byte");
+    let claims = [main.id(), linked.id()];
+    assert_ne!(claims[0], claims[1]);
     let store = &fixture.store;
-    store.retire_claims_with(Table::Usage, retire);
+    store.retire_claims_with(Table::Usage, retire_checkout_claims);
     let key = path_key(&old.identity, &old.content);
     store
-        .write(|w| w.put_raw(Table::Usage, &key, &claims))
+        .write(|w| w.put_raw(Table::Usage, &key, claims.as_flattened()))
         .unwrap();
     let stored = || store.get_with(Table::Usage, &key, <[u8]>::to_vec);
     store.reference_exactly(&main, &[old]).unwrap();
     store.reference_exactly(&linked, &[old]).unwrap();
     assert_eq!(store.reclaim(Duration::ZERO).unwrap(), 0);
-    assert_eq!(stored(), Some(claims.to_vec()));
+    assert_eq!(stored(), Some(claims.as_flattened().to_vec()));
 
     store.reference_exactly(&linked, &[new]).unwrap();
     store.reclaim(DAY).unwrap();
-    assert_eq!(stored(), Some(claims.to_vec()), "only just given up");
+    assert_eq!(
+        stored(),
+        Some(claims.as_flattened().to_vec()),
+        "only just given up"
+    );
     assert_eq!(store.reclaim(Duration::ZERO).unwrap(), 0);
-    assert_eq!(stored(), Some(claims[..1].to_vec()));
+    assert_eq!(stored(), Some(claims[0].to_vec()));
 
     // Another version's value is in a format this build can't read.
     store.use_table_version(Table::Usage, 7).unwrap();
@@ -139,7 +169,7 @@ fn reclaim_retires_the_claims_of_checkouts_that_gave_a_content_up() {
     store.reference_exactly(&main, &[]).unwrap();
     store.reclaim(Duration::ZERO).unwrap();
     store.use_table_version(Table::Usage, 0).unwrap();
-    assert_eq!(stored(), Some(claims[..1].to_vec()));
+    assert_eq!(stored(), Some(claims[0].to_vec()));
     assert_eq!(store.reclaim(Duration::ZERO).unwrap(), 1);
     assert_eq!(stored(), None);
 }
