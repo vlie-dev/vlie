@@ -685,8 +685,8 @@ after successful writes retains `committed`.
 
 Dirty status is queried through
 `vlie_workspace_writes::write::git_dirty_files_with_trust_dir`, which
-checks `vlie_sync_dispatch::discover_git_dirs` and
-`vlie_sync_dispatch::is_workspace_trusted`:
+checks `vlie_project_model::discover_git_dirs` and
+`vlie_project_model::is_workspace_trusted`:
 
 - outside a Git repository, returns
   `GitDirtyStatus::NotVersionControlled` and every file counts as
@@ -696,7 +696,9 @@ checks `vlie_sync_dispatch::discover_git_dirs` and
 - in a trusted Git repository, runs `git status --porcelain=v1 -z -uall`
   through the `ProcessRunner` port with `GIT_OPTIONAL_LOCKS=0`, bound to
   the discovered worktree with inherited repository selectors removed,
-  and refuses if any touched path is dirty (`WriteError::DirtyFiles`).
+  and refuses if any touched path is dirty (`WriteError::DirtyFiles`);
+- a spawn failure or unsuccessful exit produces an I/O error. Exit
+  failures include the exit code, or its absence, and trimmed stderr.
 
 #### Four-step write protocol
 

@@ -57,6 +57,11 @@ fn dirty_query_uses_the_process_port_and_propagates_errors() {
     let repo = tempfile::tempdir().unwrap();
     let config = tempfile::tempdir().unwrap();
     let root = repo.path().canonicalize().unwrap();
+    assert_eq!(
+        git_dirty_files_with_runner(&root, Some(config.path()), &runner).unwrap(),
+        GitDirtyStatus::NotVersionControlled
+    );
+    assert!(runner.recorded_requests().is_empty());
     let dot_git = root.join(".git");
     std::fs::create_dir_all(dot_git.join("refs")).unwrap();
     std::fs::create_dir_all(dot_git.join("objects")).unwrap();
@@ -129,4 +134,19 @@ fn dirty_query_uses_the_process_port_and_propagates_errors() {
     let error = git_dirty_files_with_runner(&root, Some(config.path()), &runner).unwrap_err();
     assert!(error.to_string().contains("128"));
     assert!(error.to_string().ends_with("fatal: invalid repository"));
+    runner.script_ok(
+        "git",
+        ProcessOutput {
+            success: false,
+            code: None,
+            stdout: b" M Untrusted.java\0".to_vec(),
+            stderr: b"  interrupted\n".to_vec(),
+        },
+    );
+    assert_eq!(
+        git_dirty_files_with_runner(&root, Some(config.path()), &runner)
+            .unwrap_err()
+            .to_string(),
+        "git status failed (terminated without an exit code): interrupted"
+    );
 }
