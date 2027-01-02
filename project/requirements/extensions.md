@@ -352,9 +352,10 @@ round trips to every query.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
-  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+- tests:
+  [tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/rule_discovery.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/script_discovery.rs,
@@ -1585,7 +1586,6 @@ which one and why, instead of failing inside the plugin.
 - tests: [tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
   tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
-  crates/workspace/vlie-workspace-extensions/src/extensions.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle/extension_trust.rs]
@@ -1624,8 +1624,8 @@ edited after the lock was written can't change what runs.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
-  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-lsp-tests/tests/it/server_public.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_server_indexing.rs,
@@ -1633,6 +1633,7 @@ edited after the lock was written can't change what runs.
   tests/crates/vlie-tests/tests/it/lsp_process.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/wasm_extensions.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs]
 
 When an extension can't be loaded, because its manifest is invalid, its
@@ -1756,10 +1757,11 @@ method `String get(int)` so `del.get(0)` resolves.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
-  crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/confined_extension_reads.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_config_file_inputs.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
-  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
-  tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs]
 
 A plugin MUST receive the text of each configuration file named in its
 manifest (such as `lombok.config`) found in a Java class's source
@@ -1978,7 +1980,7 @@ javac with Lombok reports `cant.assign.val.to.var` on
 - tests: [tests/crates/vlie-lsp-tests/tests/it/session.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/watch_public.rs,
-  crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_config_file_inputs.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs]
@@ -2000,10 +2002,11 @@ notices.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/crates/vlie-salsa-tests/tests/it/inputs.rs,
-  crates/workspace/vlie-workspace-extensions/src/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/confined_extension_reads.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_config_file_inputs.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
-  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs,
-  tests/crates/vlie-workspace-tests/tests/confined_writer.rs]
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extensions.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs]
 
 A configuration file's import line, as the extension's manifest names
 the keyword, MUST give the plugin the imported file's text before the
@@ -2221,12 +2224,13 @@ remediation, which produces a `TextEdit`.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
-  tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
+- tests:
+  [tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,
   tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/admission.rs,
   tests/crates/vlie-extension-wasm-tests/tests/wasm_contracts/host.rs,
+  tests/crates/vlie-workspace-extensions-tests/tests/it/extension_config_file_inputs.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_discovery.rs,
   tests/crates/vlie-workspace-extensions-tests/tests/it/extension_durability.rs]
 
@@ -2312,8 +2316,7 @@ extension cannot starve the analysis of other files.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/workspace/vlie-workspace-extensions/src/extensions.rs,
-  tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
+- tests: [tests/crates/vlie-analysis-tests/tests/it/extensions.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugin.rs,
   tests/crates/vlie-extension-starlark-tests/tests/it/starlark_plugins.rs,
   tests/crates/vlie-extension-wasm-tests/tests/public_contract.rs,

@@ -38,10 +38,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                                                                                             |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                                                                                                                  |
-| Owning crates        | `crates/workspace/vlie-vfs` (`src/{vfs,vfs/identity,reader,text_source,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/{text_source,vfs_bridge}.rs` and `vlie-workspace/src/{changes,placement,delta,interner,attach,ref_overlay,text_source}.rs` |
+| Dimension            | Current state                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                                                                                                                                                              |
+| Owning crates        | `crates/workspace/vlie-vfs` (`src/{vfs,vfs/identity,reader,text_source,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/{text_source,vfs_bridge}.rs` and `vlie-workspace/src/{changes,placement,interner,text_source}.rs` and `vlie-workspace-git/src/{delta,attach,ref_overlay,git_scope}.rs` |
 
 ## Scope
 
@@ -163,21 +163,24 @@ the backslashes required by verbatim paths.
   iterates physical files that currently hold an overlay.
 - **Single canonical entry and deletion lifecycle**: Every source file
   maps to one canonical `VfsEntry` and one session-stable `FileId`
-  (`REQ-1086`, `REQ-8253`). `Vfs` stores physical files in a sparse
-  `BTreeMap<FileId, StoredFile>` rather than dense vectors, so
-  non-contiguous IDs from compilation views, deletions, temporary
-  clones, or validated snapshots never resize dense allocations while
-  preserving deterministic ascending `FileId` order for `all_files` and
+  (`REQ-1086`, `REQ-8253`). `Vfs` delegates physical and view identity
+  storage to `vlie_core::FileTable<StoredFile>`, whose physical entries
+  are a sparse `BTreeMap` keyed by `FileId`. The map retains one slot
+  per physical source regardless of identity gaps from compilation
+  views, deletions, temporary clones, or validated snapshots. It
+  preserves deterministic ascending `FileId` order for `all_files` and
   `snapshot_for_scanner`. When a physical file is compiled by multiple
   compilations (for example KMP `commonMain` or shared source roots,
   `SPC-0160`), `Vfs::add_view` allocates secondary view `FileId`s that
   share the primary file's path, content, and overlay (`file_of` /
   `ids_of`) without duplicating path strings or allocating entry slots.
-  VFS clones share the `next_id` allocator for fresh file and view IDs,
-  so a temporary file table cannot allocate an ID that the live table
-  later allocates in the same database. The allocator guards against
-  exhaustion past `FileId::MAX_INDEX` and skips any occupied primary or
-  view ID.
+  File table clones share a `vlie_core::FileIdAllocator` for fresh file
+  and view IDs. Clones retain independent physical values and view
+  mappings. Allocation advances monotonically over the live 31-bit
+  namespace. Reserving a validated snapshot advances the allocator
+  without rewinding it; the file table checks preferred identities
+  against its physical and view indexes. Exhaustion past
+  `FileId::MAX_INDEX` is refused.
 - **Validated snapshot identity namespace**: `vlie-core` owns the
   `FileId` range (`0..=FileId::MAX_INDEX`, high bit
   `FileId::RESERVED_BIT = 0x8000_0000` reserved,
@@ -360,11 +363,12 @@ a file under no registered root, and every Kotlin file decode as UTF-8
   leading BOM as `U+FEFF` and emits `compiler.err.illegal.char`; Vlie
   deliberately strips a leading UTF-8 BOM).
 - For **editable sources**, `Vfs::read_for_edit` applies the registered
-  decoder and requires the decoded text to encode back to the original
-  bytes. It rejects non-regular files, binary files, unsupported
-  encodings and lossy input. `EditableSource::encode` preserves the byte
-  order and any byte order mark, then checks that decoding the new bytes
-  reproduces the edited text before `vlie fmt` writes them.
+  decoder to an explicitly selected file without the indexing size limit
+  and requires the decoded text to encode back to the original bytes. It
+  rejects non-regular files, binary files, unsupported encodings and
+  lossy input. `EditableSource::encode` preserves the byte order and any
+  byte order mark, then checks that decoding the new bytes reproduces
+  the edited text before `vlie fmt` writes them.
 
 ### Change pipeline
 
@@ -459,20 +463,22 @@ flowchart LR
   `ChangePipeline::with_debouncer` accepts a custom `Debouncer`, and
   `ChangePipeline::new` uses `Debouncer::with_defaults`.
 - **Native watcher (`crates/workspace/vlie-vfs/src/watcher.rs`)**: Uses
-  `notify::RecommendedWatcher` and switches to `PollWatcher` (2 s
-  interval) if the platform watcher fails to initialize or exhausts OS
-  watches (`MaxFilesWatch`, `StorageFull`, or Unix `ENOSPC`), skipping
-  already-vanished registrations during fallback. Directory watches are
-  recursive. `NativeWatcher::watch_file` watches a specific file's
-  parent non-recursively (mapping an empty relative parent to `.`), so
-  replacement or recreation stays observable; the forwarding predicate
-  selects the accepted events. Duplicate registrations are deduplicated,
-  watching a file inside an already-recursive root never downgrades that
-  watch to non-recursive, and `unwatch` clears stored registrations even
-  when the backend reports an error on a deleted directory. The polling
-  fallback preserves registration modes. `NativeWatcher::watch_children`
-  watches a directory non-recursively, reporting the directory itself
-  for recovery. Rename events (`ModifyKind::Name`) map explicitly:
+  the `WatchFactory` and `WatchBackend` ports for native registrations.
+  The native factory creates a `notify::RecommendedWatcher` and switches
+  to `PollWatcher` (2 s interval) if the platform watcher fails to
+  initialize or exhausts OS watches (`MaxFilesWatch`, `StorageFull`, or
+  Unix `ENOSPC`), skipping already-vanished registrations during
+  fallback. Directory watches are recursive. `NativeWatcher::watch_file`
+  watches a specific file's parent non-recursively (mapping an empty
+  relative parent to `.`), so replacement or recreation stays
+  observable; the forwarding predicate selects the accepted events.
+  Duplicate registrations are deduplicated, watching a file inside an
+  already-recursive root never downgrades that watch to non-recursive,
+  and `unwatch` clears stored registrations even when the backend
+  reports an error on a deleted directory. The polling fallback
+  preserves registration modes. `NativeWatcher::watch_children` watches
+  a directory non-recursively, reporting the directory itself for
+  recovery. Rename events (`ModifyKind::Name`) map explicitly:
   `RenameMode::From` emits `Deleted`, `RenameMode::To` emits `Created`,
   `RenameMode::Both` emits `Deleted` for the first path and `Created`
   for the second, and `RenameMode::Any` / `RenameMode::Other` infer
@@ -484,27 +490,31 @@ flowchart LR
   pipeline and the language server validate disk events by one rule.
   `Vfs::prepare_disk_stage(events)` captures each canonical event path,
   whether the VFS holds it, and the `DiskReader`. The returned
-  `DiskStagePlan::read()` walks unheld created directories (reusing one
-  walk per distinct directory within a batch and skipping directories
-  `DiskReader::prunes`) and reads each admitted source candidate or held
-  file once, including a non-source file the VFS holds because an editor
-  opened it. It skips unheld excluded and non-source files before
-  reading content. The plan owns this information, so reading can run on
-  a worker without borrowing the VFS. A directory replacing a held file
-  produces a staged non-regular-file error for both `Created` and
-  `Modified` events. `Vfs::apply_disk_stage(stage, durability)` then
-  reads nothing: it expands each staged event to the files it names,
-  coalesces the result to one event per file, drops every event for a
-  file an editor overlay holds when the stage is applied, whatever it
-  held when the stage was read (`REQ-1085`), and for a path
-  `DiskStage::leave` named, which a caller uses for a path it validated
-  after the stage was read, compares what was read with what the VFS
-  holds, and deduplicates `DiskValidation::unread`. A nonadmitted path
-  that wasn't held when planning began cannot be treated as an unread
-  held file merely because it was interned later.
-  `Vfs::validate_disk_events(events, durability)` runs these steps in
-  one call for a caller that may read the disk on the thread that owns
-  the VFS, as the pipeline does:
+  `DiskStagePlan::read()` uses the native `DiskReader` implementation of
+  `DiskStageSource`. `DiskStagePlan::read_from` accepts the same
+  observation port. The plan retains admission policy and walks unheld
+  created directories (reusing one walk per distinct directory within a
+  batch and skipping directories `DiskReader::prunes`) and reads each
+  admitted source candidate or held file once.
+  `DiskReader::read_contents` applies the size limit to a supplied
+  stream even if its length grows beyond the metadata hint. Staging
+  includes a non-source file the VFS holds because an editor opened it.
+  It skips unheld excluded and non-source files before reading content.
+  The plan owns this information, so reading can run on a worker without
+  borrowing the VFS. A directory replacing a held file produces a staged
+  non-regular-file error for both `Created` and `Modified` events.
+  `Vfs::apply_disk_stage(stage, durability)` then reads nothing: it
+  expands each staged event to the files it names, coalesces the result
+  to one event per file, drops every event for a file an editor overlay
+  holds when the stage is applied, whatever it held when the stage was
+  read (`REQ-1085`), and for a path `DiskStage::leave` named, which a
+  caller uses for a path it validated after the stage was read, compares
+  what was read with what the VFS holds, and deduplicates
+  `DiskValidation::unread`. A nonadmitted path that wasn't held when
+  planning began cannot be treated as an unread held file merely because
+  it was interned later. `Vfs::validate_disk_events(events, durability)`
+  runs these steps in one call for a caller that may read the disk on
+  the thread that owns the VFS, as the pipeline does:
   - A `Created` event for an unheld directory rescans it: if
     `DiskReader::prunes` is true for the directory itself, the walk
     returns empty and complete without reading top-level entries;
@@ -632,12 +642,9 @@ excluded files do not leak into Salsa as false diagnostics:
   directory. Both exclusion entry points give build configuration
   precedence over the generated-source exception. Directory status is
   read from the filesystem or supplied by the caller.
-- **Ignore-file and config exclusions (`REQ-1090`)**: Only built-in
-  exclusions and trusted roots apply today for indexing, watching, and
-  validation. Loading `.gitignore`, `.vlieignore`, and
-  `[project].exclude` rules (`REQ-1090`) is not implemented yet and is
-  tracked by `#484`. (`walk_unignored_sources` respects `.gitignore`
-  only for formatting walks.)
+- **Ignore-file and config exclusions (`REQ-1090`)**: Indexing,
+  watching, and validation use built-in exclusions and trusted roots.
+  Formatting walks use `walk_unignored_sources` to respect `.gitignore`.
 - **Canonicalization and symlinks**: `Vfs::intern_file` canonicalizes
   paths on entry (`Vfs::canonical_path` canonicalizes the longest
   existing ancestor and lexically normalizes nonexistent `.`/`..`
@@ -800,7 +807,7 @@ excluded files do not leak into Salsa as false diagnostics:
   when neither starts, it fails with `WatchError::NoChangeSource`. Each
   batch is applied with `apply_watch_changes`. With no scope option,
   each batch recomputes the working-tree change set and its dependents
-  via `vlie_workspace::GitScope` and
+  via `vlie_workspace_git::GitScope` and
   `vlie_ide_invalidation::dependent_files`, dropping findings and
   completed class-file records for files that leave the scope and
   emitting a fresh report when all changes are reverted to `HEAD`; on a
@@ -934,9 +941,9 @@ excluded files do not leak into Salsa as false diagnostics:
 
 ### Worktree delta
 
-`vlie_workspace::worktree_delta(base, target, listed)`
-(`vlie-workspace/src/delta.rs`) returns the `.java`, `.kt`, `.kts` and
-build files that turn the files of one worktree into another's, as
+`vlie_workspace_git::worktree_delta(base, target, listed)`
+(`vlie-workspace-git/src/delta.rs`) returns the `.java`, `.kt`, `.kts`
+and build files that turn the files of one worktree into another's, as
 sorted root-relative `added`, `modified` and `deleted` paths; a rename
 is a deletion and an addition. It reports the method it used and the
 number of files it read to compare content. It starts no `git` process
@@ -1019,10 +1026,10 @@ reparsing. `apply_vfs_changes` clears `SourceFile::shared` on deletions
 and content or language edits so an edit in one worktree never reads or
 mutates another worktree's artifacts.
 
-`vlie_workspace::attach_sibling_workspace` and its split off-main-loop
-pair `prepare_sibling_attach` / `apply_prepared_attach`
-(`vlie-workspace/src/attach.rs`) attach a worktree to a warm sibling's
-disk-only `SiblingBase` (which excludes open editor overlays):
+`vlie_workspace_git::attach_sibling_workspace` and its split
+off-main-loop pair `prepare_sibling_attach` / `apply_prepared_attach`
+(`vlie-workspace-git/src/attach.rs`) attach a worktree to a warm
+sibling's disk-only `SiblingBase` (which excludes open editor overlays):
 
 - `worktree_delta_detailed` computes added, modified, and deleted paths
   together with the base and target `lstat` metadata already read for
@@ -1060,15 +1067,19 @@ disk-only `SiblingBase` (which excludes open editor overlays):
 
 ### Read-only Git ref overlay
 
-`vlie_workspace::bootstrap_ref_overlay`
-(`vlie-workspace/src/ref_overlay.rs`) loads a second, read-only `Vfs`
-and Salsa `Db` view representing a trusted workspace at a Git ref
+Git status, reference resolution and batched blob reads use the
+`ProcessRunner` port, including the request's inherited Git environment
+removals and piped batch input.
+
+`vlie_workspace_git::bootstrap_ref_overlay`
+(`vlie-workspace-git/src/ref_overlay.rs`) loads a second, read-only
+`Vfs` and Salsa `Db` view representing a trusted workspace at a Git ref
 without creating a physical worktree or mutating the working tree
 (`REQ-6223`). Script evaluations using this view admit read-only mode;
 transaction staging requires the working-tree snapshot (`SPC-0750`).
 
-- `GitScope::ref_delta` (`vlie-workspace/src/git_scope.rs`) resolves the
-  ref to a commit (`git rev-parse --verify --quiet <ref>^{commit}`),
+- `GitScope::ref_delta` (`vlie-workspace-git/src/git_scope.rs`) resolves
+  the ref to a commit (`git rev-parse --verify --quiet <ref>^{commit}`),
   compares it against the working tree (`git diff --no-abbrev --raw -z`,
   `git ls-files --others --exclude-standard --full-name -z`, and
   `git ls-files --others --ignored --exclude-standard --full-name -z`),

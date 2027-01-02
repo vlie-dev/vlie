@@ -19,6 +19,8 @@ sha2 = "0.10"
 smol_str = { workspace = true }
 tempfile = "3"
 tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-analysis = { path = "../../../crates/analysis/vlie-analysis" }
 vlie-core = { path = "../../../crates/base/vlie-core" }
 vlie-declaration-types = { path = "../../../crates/frontend/vlie-declaration-types" }

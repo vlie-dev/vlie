@@ -461,6 +461,7 @@ including Kotlin source-set refinement.
   [tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/generated.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/placement.rs,
   tests/crates/vlied-tests/tests/it/format_organization.rs,
   tests/crates/vlied-tests/tests/it/fmt_engine.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]

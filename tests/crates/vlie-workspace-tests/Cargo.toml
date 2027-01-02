@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Public workspace bootstrap, classpath, VFS bridge, writes, and project lifecycle tests."
+description = "Public workspace bootstrap, classpath, VFS bridge, and project lifecycle tests."
 
 [package.metadata.vlie]
 test-tools = ["bazel", "jdk", "jdk-11", "maven"]
@@ -43,7 +43,5 @@ vlie-test-support = { path = "../vlie-test-support", features = ["prerequisites"
 vlie-type-model = { path = "../../../crates/frontend/vlie-type-model" }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
-vlie-workspace-writes = { path = "../../../crates/workspace/vlie-workspace-writes", features = ["test-utils"] }
-vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }
 walkdir = "2"
 zip = { workspace = true }

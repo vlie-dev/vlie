@@ -110,7 +110,10 @@ deleted solely because gold fixtures exercise the same input
 (`REQ-9419`). Every workspace crate is covered by isolated unit tests
 for its public API, invariants, error paths, incremental recomputation
 (`REQ-9422`), concurrency/cancellation, and port contracts using
-`tests/crates/vlie-test-mocks/` (`REQ-9420`).
+`tests/crates/vlie-test-mocks/` (`REQ-9420`). The VFS, workspace writes,
+workspace extensions, workspace bootstrap and workspace Git have
+separate companion test crates. Their CI subjects include
+`Workspace, Git and VFS` and `Workspace writes`.
 
 ## Behaviour
 
@@ -274,17 +277,22 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   its process: the `harness = false` runners (`diagnostics`, `layers`);
   readers of process-wide counters (`body_scaling.rs`, `counts.rs`,
   `disabled_checks.rs` and `folder_diagnostics.rs` in `vlie-testsuite`,
-  `scope_lookup.rs` in `vlie-name-resolution-tests`); tests that confine
-  their process to a few directories (`confined_reader.rs` in
+  `scope_lookup.rs` in `vlie-name-resolution-tests`); tests with a
+  process-local tracing subscriber (`scanner_trace.rs` and
+  `scanner_requests.rs` in `vlie-vfs-tests`); tests that confine their
+  process to a few directories (`confined_reader.rs` in
   `vlie-vfs-tests`, `confined_configuration.rs` and
   `confined_discovery.rs` in `vlie-project-tests`, `confined_store.rs`
-  in `vlie-store-tests`, `confined_writer.rs` in `vlie-workspace-tests`,
-  `confined_commands.rs` in `vlied-tests`); the test that sets the
-  memory purge hook (`scheduler.rs` in `vlie-runtime-tests`); and the
-  test with the server's global allocator (`scale.rs` in
-  `vlie-ide-tests`). The local verifier runs every test binary of the
-  suite besides the two runners together in its meta step, which applies
-  whenever a changed crate or file affects the suite.
+  in `vlie-store-tests`, `confined_writer.rs` in
+  `vlie-workspace-writes-tests`, `confined_archive_fingerprints.rs` in
+  `vlie-workspace-tests`, `confined_extension_reads.rs` in
+  `vlie-workspace-extensions-tests`, `confined_commands.rs` in
+  `vlied-tests`); the test that sets the memory purge hook
+  (`scheduler.rs` in `vlie-runtime-tests`); and the test with the
+  server's global allocator (`scale.rs` in `vlie-ide-tests`). The local
+  verifier runs every test binary of the suite besides the two runners
+  together in its meta step, which applies whenever a changed crate or
+  file affects the suite.
 - **Configuration root of a test process:** Every test executable links
   `vlie-test-support`, which the C runtime calls before `main`. It makes
   an empty directory that only the user can open, points

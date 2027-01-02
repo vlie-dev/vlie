@@ -280,3 +280,78 @@ fn notify_disk_change_deleted_defers_state_mutation_to_pipeline() {
         "notify_disk_change must not mark deleted before pipeline processing"
     );
 }
+
+#[test]
+fn lazy_interning_reuses_identity_and_keeps_editor_text_authoritative() {
+    let mut vfs = Vfs::new();
+    let path = Vfs::canonical_path(std::path::Path::new("Lazy.java"));
+    let id = vfs.intern_known_canonical(path.clone(), FileLanguage::Java, None);
+    let read = vfs.disk_reader().decode_bytes(&path, b"class Old {}");
+    vfs.install(id, read);
+    assert!(vfs.has_loaded_text(id));
+    let lazy_hash = ContentHash::of("class New {}");
+    assert_eq!(
+        vfs.intern_lazy(&path, FileLanguage::Java, lazy_hash, None)
+            .unwrap(),
+        id
+    );
+    assert!(!vfs.has_loaded_text(id));
+    assert!(!vfs.is_unread(id));
+    assert_eq!(vfs.content_hash(id), lazy_hash);
+    assert!(vfs.set_overlay(id, "class Editor {}"));
+    let updated = ContentHash::of("class Disk {}");
+    assert_eq!(
+        vfs.intern_lazy(&path, FileLanguage::Java, updated, None)
+            .unwrap(),
+        id
+    );
+    assert!(vfs.has_loaded_text(id));
+    assert_eq!(vfs.content(id).as_ref(), "class Editor {}");
+    assert_eq!(vfs.content_hash(id), updated);
+    assert_eq!(vfs.overlay_files().collect::<Vec<_>>(), [id]);
+}
+
+#[test]
+fn removing_overlay_through_secondary_view_restores_shared_disk_content() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("A.kt");
+    std::fs::write(&path, "class A").unwrap();
+    let mut vfs = Vfs::new();
+    let file = vfs.intern_file(&path, FileLanguage::Kotlin);
+    vfs.load_file(file).unwrap();
+    let view = vfs.add_view(file);
+    assert!(vfs.set_overlay(view, "class Editor"));
+    assert_eq!(vfs.content_hash(view), ContentHash::of("class A"));
+    assert_eq!(vfs.content_hash(file), ContentHash::of("class A"));
+    assert_eq!(vfs.overlay_files().collect::<Vec<_>>(), [file]);
+    std::fs::write(&path, "class Saved").unwrap();
+    assert_eq!(vfs.remove_overlay(view).unwrap(), OverlayRemoval::Reloaded);
+    assert_eq!(vfs.content(file).as_ref(), "class Saved");
+    assert_eq!(vfs.content(view).as_ref(), "class Saved");
+    assert!(!vfs.has_overlay(file));
+    assert!(!vfs.has_overlay(view));
+}
+
+#[test]
+fn edit_reads_reject_binary_and_lossy_input_but_allow_explicit_large_text() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("A.java");
+    let vfs = Vfs::new().with_max_file_size(1);
+    for bytes in [b"a\0b".as_slice(), b"\xff", b"ab\xc3"] {
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(
+            vfs.read_for_edit(&path).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData,
+            "{bytes:?}"
+        );
+    }
+    let text = b"class A {}";
+    std::fs::write(&path, text).unwrap();
+    let source = vfs.read_for_edit(&path).unwrap();
+    assert_eq!(source.text.as_bytes(), text);
+    assert_eq!(source.encode(&source.text).unwrap(), text);
+    assert_eq!(
+        vfs.disk_reader().read(&path).unwrap(),
+        vlie_vfs::DiskRead::TooLarge
+    );
+}

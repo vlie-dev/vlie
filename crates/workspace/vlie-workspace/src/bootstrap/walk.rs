@@ -44,7 +44,7 @@ pub fn walk_source_files(root: &Path, unread: &mut Vec<PathBuf>) -> Vec<(PathBuf
 
 /// Like [`walk_source_files`], pruning directories excluded by `reader` on
 /// untrusted roots so `.git`, `node_modules`, and similar trees are skipped.
-pub fn walk_source_files_pruned(
+pub(crate) fn walk_source_files_pruned(
     root: &Path,
     reader: &vlie_vfs::DiskReader,
     unread: &mut Vec<PathBuf>,

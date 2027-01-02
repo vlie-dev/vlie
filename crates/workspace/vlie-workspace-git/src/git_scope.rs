@@ -3,11 +3,12 @@
 
 //! Git-backed source selection for a trusted workspace.
 
-use std::io::{BufRead, Cursor, Read, Write};
+use std::ffi::OsString;
+use std::io::{BufRead, Cursor, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_core::{OsProcessRunner, ProcessRequest, ProcessRunner};
 use vlie_project_model::{discover_git_dirs, is_workspace_trusted};
 
 use crate::delta::is_build_delta_path;
@@ -121,9 +122,10 @@ impl RefExtraInputs {
 }
 
 /// A Git reader restricted to one trusted workspace.
-pub struct GitScope {
+pub struct GitScope<R = OsProcessRunner> {
     root: PathBuf,
     top: PathBuf,
+    runner: R,
 }
 
 impl GitScope {
@@ -135,7 +137,25 @@ impl GitScope {
         Self::open(root, is_workspace_trusted)
     }
 
+    /// Open using a supplied trust decision and the operating-system process adapter.
+    /// # Errors
+    /// Returns why a workspace cannot use Git.
     pub fn open(root: &Path, trusted: impl Fn(&Path) -> bool) -> Result<Self, GitFallback> {
+        Self::open_with_runner(root, trusted, OsProcessRunner)
+    }
+}
+
+impl<R: ProcessRunner> GitScope<R> {
+    /// Open a trusted scope with the caller's process adapter.
+    /// All Git invocations pass through this adapter after workspace and
+    /// repository-root trust are checked.
+    /// # Errors
+    /// Returns why a workspace cannot use Git.
+    pub fn open_with_runner(
+        root: &Path,
+        trusted: impl Fn(&Path) -> bool,
+        runner: R,
+    ) -> Result<Self, GitFallback> {
         let dirs = discover_git_dirs(root).ok_or(GitFallback::NotWorkTree)?;
         let root = root.canonicalize().map_err(|_| GitFallback::NotWorkTree)?;
         if !trusted(&root) || root != dirs.top && !trusted(&dirs.top) {
@@ -144,6 +164,7 @@ impl GitScope {
         Ok(Self {
             root,
             top: dirs.top,
+            runner,
         })
     }
 
@@ -152,38 +173,18 @@ impl GitScope {
         &self.root
     }
 
-    pub fn command(&self) -> Command {
-        let mut command = Command::new("git");
-        command
-            .current_dir(&self.root)
-            .args(["-c", "core.fsmonitor=false", "--no-optional-locks"])
-            .arg("--work-tree")
-            .arg(&self.top)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_NO_LAZY_FETCH", "1");
-        // Ambient repository selectors must not redirect a trusted read.
-        for name in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_COMMON_DIR",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_PREFIX",
-            "GIT_CEILING_DIRECTORIES",
-        ] {
-            command.env_remove(name);
-        }
-        command
+    fn request(&self, args: impl IntoIterator<Item = impl Into<OsString>>) -> ProcessRequest {
+        let mut request = vlie_project_model::repo_group::git_read_request(&self.root, &self.top);
+        request.args.extend(args.into_iter().map(Into::into));
+        request
     }
 
     fn output(&self, args: &[&str]) -> Result<Vec<u8>, GitFallback> {
         let output = self
-            .command()
-            .args(args)
-            .output()
+            .runner
+            .output(&self.request(args.iter().copied()))
             .map_err(|error| spawn_error(&error))?;
-        if !output.status.success() {
+        if !output.success {
             return Err(GitFallback::GitFailed(
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
@@ -425,7 +426,7 @@ impl GitScope {
         Ok((entries, non_source_changed))
     }
 
-    pub fn head_blobs<'a>(
+    fn head_blobs<'a>(
         &self,
         ids: impl Iterator<Item = &'a str>,
     ) -> Result<Vec<Vec<u8>>, GitFallback> {
@@ -439,31 +440,11 @@ impl GitScope {
         if count == 0 {
             return Ok(Vec::new());
         }
-        let mut child = self
-            .command()
-            .args(["cat-file", "--batch"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
+        let output = self
+            .runner
+            .output_with_input(&self.request(["cat-file", "--batch"]), input.as_bytes())
             .map_err(|error| spawn_error(&error))?;
-        let mut stdin = child.stdin.take().ok_or_else(invalid_output)?;
-        let output = std::thread::scope(|scope| {
-            let writer = scope.spawn(move || stdin.write_all(input.as_bytes()));
-            let output = child
-                .wait_with_output()
-                .map_err(|error| spawn_error(&error))?;
-            let written = writer.join().map_err(|_| invalid_output())?;
-            // An early Git failure can close the input pipe before all OIDs
-            // are sent. Preserve its stderr instead of reporting that closure.
-            if let Err(error) = written
-                && (output.status.success() || error.kind() != std::io::ErrorKind::BrokenPipe)
-            {
-                return Err(spawn_error(&error));
-            }
-            Ok(output)
-        })?;
-        if !output.status.success() {
+        if !output.success {
             return Err(GitFallback::GitFailed(
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
@@ -519,11 +500,10 @@ impl GitScope {
         }
         let spec = format!("{reference}^{{commit}}");
         let resolved = self
-            .command()
-            .args(["rev-parse", "--verify", "--quiet", &spec])
-            .output()
+            .runner
+            .output(&self.request(["rev-parse", "--verify", "--quiet", &spec]))
             .map_err(|error| spawn_error(&error))?;
-        if !resolved.status.success() {
+        if !resolved.success {
             let stderr = String::from_utf8_lossy(&resolved.stderr).trim().to_owned();
             let message = if stderr.is_empty() {
                 format!("unknown git ref '{reference}'")
@@ -584,8 +564,7 @@ impl GitScope {
     }
 
     fn ignored_ref_inputs(&self, extra: &RefExtraInputs) -> Result<Vec<u8>, GitFallback> {
-        let mut command = self.command();
-        command.args([
+        let mut request = self.request([
             "ls-files",
             "--others",
             "--ignored",
@@ -599,14 +578,16 @@ impl GitScope {
             vlie_workspace_extensions::PROJECT_EXTENSIONS_DIR,
         ]);
         for name in extra.config_names.names() {
-            command.arg(name.as_str());
-            command.arg(format!("*/{name}"));
+            request = request.arg(name.as_str()).arg(format!("*/{name}"));
         }
         for path in &extra.extension_paths {
-            command.arg(path);
+            request = request.arg(path.as_os_str());
         }
-        let output = command.output().map_err(|error| spawn_error(&error))?;
-        if !output.status.success() {
+        let output = self
+            .runner
+            .output(&request)
+            .map_err(|error| spawn_error(&error))?;
+        if !output.success {
             return Err(GitFallback::GitFailed(
                 String::from_utf8_lossy(&output.stderr).trim().to_owned(),
             ));
@@ -771,11 +752,10 @@ impl GitScope {
         // Only committed revisions determine this scope. Checking HEAD must
         // not scan the working tree or apply the working-tree build fallback.
         let head = self
-            .command()
-            .args(["rev-parse", "--verify", "--quiet", "HEAD"])
-            .output()
+            .runner
+            .output(&self.request(["rev-parse", "--verify", "--quiet", "HEAD"]))
             .map_err(|error| spawn_error(&error))?;
-        if !head.status.success() {
+        if !head.success {
             return if head.stderr.is_empty() {
                 Err(GitFallback::UnbornHead)
             } else {

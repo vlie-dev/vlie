@@ -241,6 +241,7 @@ members = [
     "tests/crates/vlie-workspace-extensions-tests",
     "tests/crates/vlie-workspace-git-tests",
     "tests/crates/vlie-workspace-tests",
+    "tests/crates/vlie-workspace-writes-tests",
     "tests/crates/vlie-xtask-core-tests",
     "tests/crates/vlie-xtask-editor-checks-tests",
     "tests/crates/vlie-xtask-guide-tests",

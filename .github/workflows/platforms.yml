@@ -90,7 +90,9 @@ jobs:
       - run: |
           cargo test --locked -p vlie-runtime-tests --test it -- filesystem_handle_contract:: publication_handle_contract:: windows_filesystem::
       - run: cargo test --locked -p vlie-vfs-tests --test confined_reader
-      - run: cargo test --locked -p vlie-workspace-tests --test confined_writer
+      - run: cargo test --locked -p vlie-workspace-writes-tests --test confined_writer
+      - run: cargo test --locked -p vlie-workspace-tests --test confined_archive_fingerprints
+      - run: cargo test --locked -p vlie-workspace-extensions-tests --test confined_extension_reads
       - run: |
           cargo test --locked -p vlie-project-tests --test it path_map::
       - run: |

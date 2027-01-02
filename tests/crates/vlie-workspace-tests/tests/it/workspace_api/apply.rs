@@ -495,3 +495,36 @@ fn trusted_shrunk_subset_seeded_scan_compacts_ids_without_rereading() {
     let sf = db.lookup_file(FileId::new(0)).unwrap();
     assert!(Arc::ptr_eq(&trusted_text, sf.content(&db)));
 }
+
+/// A text-only bootstrap installs inputs for an empty source workspace,
+/// even if both discovered convention roots and the catch-all contain
+/// ordinary files. The caller can then add just the requested source.
+#[test]
+fn bootstrap_without_sources_never_interns_the_working_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::write(root.join("A.java"), "class A {}").unwrap();
+    std::fs::create_dir_all(root.join("src/main/kotlin")).unwrap();
+    std::fs::write(root.join("src/main/kotlin/B.kt"), "class B").unwrap();
+    std::fs::write(root.join("build.gradle"), "").unwrap();
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_without_sources(&mut db, &mut vfs, &root);
+    assert!(report.files_indexed.is_empty());
+    assert!(report.source_roots.is_empty());
+    assert_eq!(db.workspace().unwrap().files(&db).len(), 0);
+    assert_eq!(vfs.file_count(), 0);
+    let added = vlie_workspace::add_text_file(
+        &mut db,
+        &mut vfs,
+        &root.join("<stdin>.java"),
+        vlie_vfs::FileLanguage::Java,
+        std::sync::Arc::from("class Input {}"),
+    )
+    .unwrap();
+    assert_eq!(db.workspace().unwrap().files(&db).as_ref(), [added]);
+    assert_eq!(
+        db.lookup_file(added).unwrap().content(&db).as_ref(),
+        "class Input {}"
+    );
+}

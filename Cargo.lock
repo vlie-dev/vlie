@@ -5502,6 +5502,7 @@ dependencies = [
 name = "vlie-core"
 version = "0.0.5-pre-alpha"
 dependencies = [
+ "rustc-hash 2.1.4",
  "serde",
  "smol_str",
  "tempfile",
@@ -9353,6 +9354,7 @@ name = "vlie-test-mocks"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "anyhow",
+ "notify",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "semver",
@@ -9379,6 +9381,8 @@ dependencies = [
  "vlie-salsa",
  "vlie-script-execution",
  "vlie-type-model",
+ "vlie-vfs",
+ "vlie-workspace-writes",
  "vlie-xtask-core",
 ]
 
@@ -9685,12 +9689,9 @@ dependencies = [
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "smol_str",
- "tempfile",
  "tracing",
- "tracing-subscriber",
  "vlie-core",
  "vlie-runtime",
- "vlie-test-support",
  "walkdir",
 ]
 
@@ -9709,6 +9710,7 @@ dependencies = [
  "tracing-subscriber",
  "vlie-core",
  "vlie-runtime",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-vfs",
  "walkdir",
@@ -9725,25 +9727,19 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str",
- "tempfile",
  "thiserror",
  "tracing",
- "vlie-analysis",
  "vlie-binary-archives",
  "vlie-binary-declarations",
  "vlie-core",
  "vlie-diagnostics",
- "vlie-fixtures",
  "vlie-library-index",
  "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
- "vlie-store",
  "vlie-sync-core",
- "vlie-test-support",
  "vlie-vfs",
  "walkdir",
- "zip",
 ]
 
 [[package]]
@@ -9751,27 +9747,18 @@ name = "vlie-workspace-extensions"
 version = "0.0.5-pre-alpha"
 dependencies = [
  "salsa",
- "semver",
- "sha2",
  "smol_str",
- "tempfile",
  "tracing",
- "vlie-analysis",
  "vlie-binary-archives",
  "vlie-core",
- "vlie-diagnostics",
  "vlie-extension-abi",
  "vlie-extension-starlark",
  "vlie-extension-wasm",
  "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
- "vlie-test-support",
- "vlie-type-model",
  "vlie-vfs",
  "walkdir",
- "wat",
- "zip",
 ]
 
 [[package]]
@@ -9785,6 +9772,7 @@ dependencies = [
  "smol_str",
  "tempfile",
  "tracing",
+ "tracing-subscriber",
  "vlie-analysis",
  "vlie-core",
  "vlie-declaration-types",
@@ -9797,6 +9785,7 @@ dependencies = [
  "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-type-model",
  "vlie-vfs",
@@ -9816,23 +9805,18 @@ dependencies = [
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "salsa",
- "serde_json",
  "smol_str",
- "tempfile",
  "thiserror",
  "tracing",
  "vlie-core",
- "vlie-item-tree",
  "vlie-project-model",
  "vlie-runtime",
  "vlie-salsa",
  "vlie-sync-core",
  "vlie-sync-inputs",
- "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "vlie-workspace-extensions",
- "zip",
 ]
 
 [[package]]
@@ -9856,6 +9840,7 @@ dependencies = [
  "vlie-runtime",
  "vlie-salsa",
  "vlie-sync-core",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
@@ -9896,8 +9881,6 @@ dependencies = [
  "vlie-type-model",
  "vlie-vfs",
  "vlie-workspace",
- "vlie-workspace-extensions",
- "vlie-workspace-writes",
  "walkdir",
  "zip",
 ]
@@ -9924,13 +9907,26 @@ dependencies = [
  "rustc-hash 2.1.4",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror",
  "vlie-core",
  "vlie-project-model",
  "vlie-runtime",
+ "vlie-vfs",
+]
+
+[[package]]
+name = "vlie-workspace-writes-tests"
+version = "0.0.5-pre-alpha"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "vlie-core",
+ "vlie-project-model",
+ "vlie-runtime",
+ "vlie-test-mocks",
  "vlie-test-support",
  "vlie-vfs",
+ "vlie-workspace-writes",
 ]
 
 [[package]]

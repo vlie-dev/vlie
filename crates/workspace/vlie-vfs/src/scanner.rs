@@ -94,7 +94,7 @@ enum SnapshotOutcome {
 }
 
 /// A message that wakes the scanner thread.
-pub enum Control {
+enum Control {
     /// Run a pass now, or look at the stop flag.
     Wake,
 }
@@ -131,7 +131,7 @@ impl ScanTrigger {
         })
     }
 
-    pub fn listen(&self, tx: SyncSender<Control>) {
+    fn listen(&self, tx: SyncSender<Control>) {
         *self.control.lock() = Some(tx);
     }
 }
@@ -199,11 +199,6 @@ pub struct BackgroundScanner {
 }
 
 impl BackgroundScanner {
-    /// Number of passes between source discovery walks.
-    pub fn walk_interval_cycles(&self) -> u64 {
-        self.walk_every_n_cycles
-    }
-
     /// Create a scanner with default pacing (a pass every 30 s, a discovery
     /// walk every 60 s) that walks with `discover`.
     pub fn new(
@@ -343,7 +338,7 @@ impl BackgroundScanner {
     /// Verify every known file against the disk and report each that is gone
     /// or whose modification time or decoded content differs. Returns
     /// `false` once the scanner was told to stop.
-    pub fn verify_known_files(&self, snapshot: &ScanSnapshot, stopped: &AtomicBool) -> bool {
+    fn verify_known_files(&self, snapshot: &ScanSnapshot, stopped: &AtomicBool) -> bool {
         for known in &snapshot.files {
             if stopped.load(Ordering::SeqCst) {
                 return false;
@@ -357,7 +352,7 @@ impl BackgroundScanner {
 
     /// Report every source file discovery finds that the VFS doesn't hold.
     /// Returns `false` once the scanner was told to stop.
-    pub fn walk(&mut self, snapshot: &ScanSnapshot, stopped: &AtomicBool) -> bool {
+    fn walk(&mut self, snapshot: &ScanSnapshot, stopped: &AtomicBool) -> bool {
         let span = tracing::debug_span!(
             "background_walk",
             stage = "vfs_scan",

@@ -155,3 +155,90 @@ fn scan_known_files_reports_directory_replacement_even_with_changed_mtime() {
     assert!(events.is_empty(), "expected no events, got {events:?}");
     assert_eq!(unread, vec![path]);
 }
+
+#[test]
+fn scanner_skips_open_overlay_and_reports_oversized_closed_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let opened = tmp.path().join("Open.kt");
+    let large = tmp.path().join("Large.java");
+    std::fs::write(&opened, "old").unwrap();
+    std::fs::write(&large, "old").unwrap();
+    let mut vfs = vlie_vfs::Vfs::new().with_max_file_size(3);
+    let id_opened = vfs.intern_file(&opened, vlie_vfs::FileLanguage::Kotlin);
+    let id_large = vfs.intern_file(&large, vlie_vfs::FileLanguage::Java);
+    vfs.load_file(id_opened).unwrap();
+    vfs.load_file(id_large).unwrap();
+    assert!(vfs.set_overlay(id_opened, "editor"));
+    std::fs::remove_file(&opened).unwrap();
+    std::fs::write(&large, "longer").unwrap();
+    let snapshot = vfs.snapshot_for_scanner();
+    let scan = vlie_vfs::scan_known_files_with_errors(&snapshot);
+    assert!(scan.unread.is_empty());
+    assert_eq!(scan.events.len(), 1);
+    assert_eq!(scan.events[0].path, vlie_vfs::Vfs::canonical_path(&large));
+    assert_eq!(scan.events[0].kind, vlie_vfs::ChangeKind::Modified);
+}
+
+#[test]
+fn scanner_reports_lazy_unverified_undecodable_bytes_even_with_matching_hash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let malformed = tmp.path().join("Malformed.java");
+    let valid = tmp.path().join("Valid.kt");
+    std::fs::write(&malformed, b"a\xff").unwrap();
+    std::fs::write(&valid, "a").unwrap();
+    let mut vfs = vlie_vfs::Vfs::new();
+    let malformed_id = vfs
+        .intern_lazy(
+            &malformed,
+            vlie_vfs::FileLanguage::Java,
+            vlie_core::ContentHash::of("a\u{FFFD}"),
+            malformed.metadata().unwrap().modified().ok(),
+        )
+        .unwrap();
+    vfs.intern_lazy(
+        &valid,
+        vlie_vfs::FileLanguage::Kotlin,
+        vlie_core::ContentHash::of("a"),
+        valid.metadata().unwrap().modified().ok(),
+    )
+    .unwrap();
+    let scan = vlie_vfs::scan_known_files_with_errors(&vfs.snapshot_for_scanner());
+    assert!(scan.unread.is_empty());
+    assert_eq!(scan.events.len(), 1);
+    assert_eq!(
+        scan.events[0].path,
+        vlie_vfs::Vfs::canonical_path(&malformed)
+    );
+    assert_eq!(scan.events[0].kind, vlie_vfs::ChangeKind::Modified);
+    assert!(!vfs.has_loaded_text(malformed_id));
+    // Unknown mtime must also trigger re-verification of the known hash.
+    vfs.intern_lazy(
+        &valid,
+        vlie_vfs::FileLanguage::Kotlin,
+        vlie_core::ContentHash::of("a"),
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        vlie_vfs::scan_known_files_with_errors(&vfs.snapshot_for_scanner())
+            .events
+            .len(),
+        2
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn source_names_canonicalize_symlink_ancestors_and_vanished_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("real");
+    std::fs::create_dir(&root).unwrap();
+    let alias = tmp.path().join("alias");
+    std::os::unix::fs::symlink(&root, &alias).unwrap();
+    let existing = root.join("A.java");
+    std::fs::write(&existing, "class A {}").unwrap();
+    let names = vlie_vfs::scan_source_names([alias.join("A.java"), alias.join("Gone.kt")])
+        .collect::<Vec<_>>();
+    let canonical = root.canonicalize().unwrap();
+    assert_eq!(names, [canonical.join("A.java"), canonical.join("Gone.kt")]);
+}

@@ -1,10 +1,43 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_vfs::{
-    SourceEncoding,
-    encoding::{REPLACEMENT, WHATWG},
-};
+use vlie_vfs::{EditableSource, SourceEncoding};
+
+// Supported Java charset names are the contract; use an independent list
+// to catch an omitted or unsorted encoder table entry through public APIs.
+const NAMES: &[&str] = &[
+    "Big5",
+    "EUC-JP",
+    "EUC-KR",
+    "GB18030",
+    "GBK",
+    "IBM866",
+    "ISO-2022-JP",
+    "ISO-8859-13",
+    "ISO-8859-15",
+    "ISO-8859-16",
+    "ISO-8859-2",
+    "ISO-8859-3",
+    "ISO-8859-4",
+    "ISO-8859-5",
+    "ISO-8859-6",
+    "ISO-8859-7",
+    "ISO-8859-8",
+    "KOI8-R",
+    "KOI8-U",
+    "Shift_JIS",
+    "windows-1250",
+    "windows-1251",
+    "windows-1253",
+    "windows-1254",
+    "windows-1255",
+    "windows-1256",
+    "windows-1257",
+    "windows-1258",
+    "x-MacCyrillic",
+    "x-MacRoman",
+    "x-windows-874",
+];
 
 /// The decoded text and each sequence as `offset:HEX`.
 fn decode(encoding: &SourceEncoding, bytes: &[u8]) -> (String, Vec<String>) {
@@ -24,10 +57,11 @@ fn decode(encoding: &SourceEncoding, bytes: &[u8]) -> (String, Vec<String>) {
 
 #[test]
 fn encoding_rs_charsets_report_unmappable_bytes() {
-    assert!(
-        WHATWG.windows(2).all(|pair| pair[0].0 < pair[1].0),
-        "WHATWG table must stay strictly sorted for binary search"
-    );
+    for name in NAMES {
+        let source = EditableSource::for_new(SourceEncoding::javac(Some(name)))
+            .unwrap_or_else(|error| panic!("{name} must be supported: {error}"));
+        assert_eq!(source.encode("A").unwrap(), b"A", "{name}");
+    }
     let (text, sequences) = decode(&SourceEncoding::javac(Some("windows-1251")), b"\xc0");
     assert_eq!(text, "А");
     assert!(sequences.is_empty());
@@ -52,7 +86,7 @@ fn any_bytes_decode_with_each_sequence_at_a_replacement_character() {
     let edges = b"\x00\x1B$(B\x80\xA0\xC0\xC3\xD8\xDC\xE0\xED\xEF\xBB\xBF\xF0\xF4\xFF";
     let own = ["UTF-8", "US-ASCII", "ISO-8859-1", "windows-1252", "none"];
     let utf16 = ["UTF-16", "UTF-16BE", "UTF-16LE"];
-    let names = WHATWG.iter().map(|(name, _)| *name);
+    let names = NAMES.iter().copied();
     for name in names.chain(own).chain(utf16) {
         let encoding = SourceEncoding::javac(Some(name));
         for _ in 0..500 {
@@ -67,10 +101,38 @@ fn any_bytes_decode_with_each_sequence_at_a_replacement_character() {
                 let at = sequence.offset as usize;
                 let rest = decoded.text.get(at..);
                 assert!(
-                    rest.is_some_and(|rest| rest.starts_with(REPLACEMENT)),
+                    rest.is_some_and(|rest| rest.starts_with('\u{FFFD}')),
                     "{name}: {bytes:02X?} has no replacement at {at}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn malformed_multibyte_input_keeps_all_replacements_when_output_grows() {
+    for (name, invalid) in [("Shift_JIS", 0x80), ("EUC-JP", 0xff), ("GB18030", 0xff)] {
+        let mut bytes = vec![invalid; 4096];
+        bytes.extend_from_slice(b"end");
+        let decoded = SourceEncoding::javac(Some(name)).decode(&bytes);
+        assert_eq!(
+            decoded.text,
+            format!("{}end", "\u{FFFD}".repeat(4096)),
+            "{name}"
+        );
+        let record = decoded.undecodable.unwrap();
+        assert_eq!(record.sequences.len(), 4096, "{name}");
+        for (index, sequence) in record.sequences.iter().enumerate() {
+            assert_eq!(
+                sequence.offset as usize,
+                index * 3,
+                "{name}, sequence {index}"
+            );
+            assert_eq!(
+                sequence.bytes.as_ref(),
+                [invalid],
+                "{name}, sequence {index}"
+            );
         }
     }
 }

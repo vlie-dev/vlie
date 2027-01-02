@@ -23,3 +23,38 @@ fn a_full_channel_counts_each_drop_across_senders() {
     assert_eq!(tx.dropped(), 2);
     assert_eq!(rx.dropped(), 2);
 }
+
+#[test]
+fn zero_capacity_channel_refuses_events_without_a_waiting_receiver() {
+    use std::sync::mpsc::TryRecvError;
+    let (tx, rx) = disk_channel(0);
+    assert!(!tx.send(event("A.kt")));
+    assert_eq!(tx.dropped(), 1);
+    tx.wake();
+    assert_eq!(tx.dropped(), 1);
+    assert!(matches!(rx.try_recv_event(), Err(TryRecvError::Empty)));
+    drop(rx);
+    assert!(tx.is_disconnected());
+    assert!(!tx.send(event("B.kt")));
+    assert_eq!(tx.dropped(), 1);
+}
+
+#[test]
+fn overlay_sender_does_not_wake_when_its_receiver_is_gone() {
+    use std::sync::mpsc;
+    use std::sync::mpsc::TryRecvError;
+    use vlie_vfs::{FileId, OverlayEdit, OverlaySender};
+    let (tx, rx) = disk_channel(1);
+    let (overlay_tx, overlay_rx) = mpsc::channel();
+    let sender = OverlaySender::new(overlay_tx, tx.clone());
+    drop(overlay_rx);
+    sender.send(OverlayEdit::Clear {
+        file: FileId::new(0),
+    });
+    assert!(matches!(rx.try_recv_event(), Err(TryRecvError::Empty)));
+    assert!(tx.send(event("A.kt")));
+    assert_eq!(
+        rx.try_recv_event().unwrap().path,
+        std::path::Path::new("A.kt")
+    );
+}

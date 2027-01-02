@@ -349,3 +349,57 @@ fn excluded_build_output_does_not_pollute_layout_candidates() {
     std::fs::write(build_dir.join("Ignored.java"), "class Ignored { int x; }\n").unwrap();
     assert!(!scan.layout.discovery_changed(&snapshot));
 }
+
+/// Build scripts and unknown extensions are excluded even when the file's
+/// extension alone would pass language classification.
+#[test]
+fn walked_language_classifies_source_and_skips_build_configuration() {
+    use std::path::Path;
+    use vlie_workspace::layout::walked_language;
+
+    for (name, language) in [
+        ("A.java", Some(FileLanguage::Java)),
+        ("B.kt", Some(FileLanguage::Kotlin)),
+        ("script.kts", Some(FileLanguage::KotlinScript)),
+        ("helper.groovy", Some(FileLanguage::Groovy)),
+        ("plugin.gradle.kts", None),
+        ("build.gradle", None),
+        ("settings.gradle.kts", None),
+        ("A.class", None),
+        ("README", None),
+    ] {
+        assert_eq!(walked_language(Path::new(name)), language, "{name}");
+    }
+}
+
+/// A retained read holds the decoded snapshot it fingerprinted. A discovery
+/// for later reading has no retained bytes and reads the current source.
+#[test]
+fn discovery_read_retention_matches_the_selected_read_mode() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let path = root.join("A.java");
+    let before = "class A {}";
+    let after = "class A { int n; }";
+    std::fs::write(&path, before).unwrap();
+    let reader = Vfs::new().disk_reader();
+    let retained = vlie_workspace::bootstrap::discover_workspace_for_read(&root, &reader);
+    let deferred = discover_workspace(&root, &reader);
+    assert_eq!(retained.file_count(), 1);
+    assert_eq!(deferred.file_count(), 1);
+    std::fs::write(&path, after).unwrap();
+    for (discovery, expected) in [(retained, before), (deferred, after)] {
+        let mut count = 0;
+        let scan = discovery.read(&reader, || count += 1);
+        assert_eq!(count, 1);
+        let [(actual, language, Ok(vlie_vfs::DiskRead::Loaded { content, hash, .. }))] =
+            scan.discovered.as_slice()
+        else {
+            panic!("expected one loaded source");
+        };
+        assert_eq!(actual, &path);
+        assert_eq!(*language, FileLanguage::Java);
+        assert_eq!(content.as_ref(), expected);
+        assert_eq!(*hash, vlie_core::ContentHash::of(expected));
+    }
+}

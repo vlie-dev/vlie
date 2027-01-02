@@ -22,7 +22,7 @@ use crate::types::{OverlayEdit, RawFileEvent};
 
 /// What travels on the disk channel: an event, or a wake marker an overlay
 /// sender leaves so a consumer waiting on disk events looks at overlays.
-pub enum DiskItem {
+pub(crate) enum DiskItem {
     Event(RawFileEvent),
     Wake,
 }
@@ -162,7 +162,7 @@ impl DiskReceiver {
         self.rx.recv_timeout(timeout).map(|item| self.on_item(item))
     }
 
-    pub fn try_recv(&self) -> Result<DiskItem, TryRecvError> {
+    pub(crate) fn try_recv(&self) -> Result<DiskItem, TryRecvError> {
         self.rx.try_recv().map(|item| self.on_item(item))
     }
 }

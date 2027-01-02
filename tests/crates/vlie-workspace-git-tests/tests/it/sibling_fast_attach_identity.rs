@@ -146,3 +146,84 @@ fn fast_attach_compacts_published_snapshot_when_target_ids_exceed_bound() {
     assert_eq!(published.files()[0].file_id, FileId::new(0));
     assert_eq!(published.files()[1].file_id, FileId::new(1));
 }
+
+#[cfg(unix)]
+#[test]
+fn unreadable_generated_root_prevents_fast_attach() {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir().unwrap();
+    let (base_dir, siblings) = setup_worktrees(tmp.path(), 2, &["sib-b"]);
+    let interner = ContentInterner::new();
+    let partition = InternerPartition::new(
+        TenantId::LOCAL,
+        vlie_project_model::repo_group_id(&base_dir),
+    );
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let report = bootstrap_workspace_interned(&mut db, &mut vfs, &base_dir, &interner, partition);
+    let base = report.sibling_base.unwrap();
+    let target = &siblings[0];
+    let reader = Vfs::new().disk_reader();
+    let prepare =
+        || prepare_sibling_attach(target, &reader, Some(&base), &interner, partition, || {});
+    assert!(prepare().is_fast());
+    let generated = target.join("target/generated-sources");
+    fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    // A circular path yields an I/O failure even for privileged test users.
+    // The delta walk sees only a symlink with no source suffix; generated
+    // source probing must separately reject it as unreadable.
+    symlink("generated-sources", &generated).unwrap();
+    let delta =
+        vlie_workspace_git::worktree_delta(&base_dir, target, base.relative_paths()).unwrap();
+    assert!(delta.added.is_empty() && delta.deleted.is_empty() && delta.modified.is_empty());
+    assert!(fs::metadata(&generated).is_err());
+    let prepared = prepare();
+    assert!(!prepared.is_fast());
+    assert_eq!(prepared.delta_files, Some(0));
+    fs::remove_file(generated).unwrap();
+    assert!(prepare().is_fast());
+}
+
+#[test]
+fn prepared_fast_attach_reports_all_files_and_only_uncached_artifacts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (base_dir, siblings) = setup_worktrees(tmp.path(), 2, &["sib-b"]);
+    let interner = ContentInterner::new();
+    let partition = InternerPartition::new(
+        TenantId::LOCAL,
+        vlie_project_model::repo_group_id(&base_dir),
+    );
+    let mut db = VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let report = bootstrap_workspace_interned(&mut db, &mut vfs, &base_dir, &interner, partition);
+    let base = report.sibling_base.unwrap();
+    let cached = base.files()[0].file_id;
+    let sf = db.lookup_file(cached).unwrap();
+    let _tree = vlie_item_tree::queries::item_tree(&db, sf);
+    let target = &siblings[0];
+    let reader = Vfs::new().disk_reader();
+    let mut total = None;
+    let mut progress = 0;
+    let prepared = vlie_workspace_git::prepare_sibling_attach_with_progress(
+        target,
+        &reader,
+        Some(&base),
+        &interner,
+        partition,
+        |count| total = Some(count),
+        || progress += 1,
+    );
+    assert!(prepared.is_fast());
+    assert_eq!(total, Some(2));
+    assert_eq!(progress, 2);
+    assert_eq!(prepared.file_count(), 2);
+    let all = prepared.read_files();
+    assert_eq!(all.len(), 2);
+    let canonical = target.canonicalize().unwrap();
+    for (file, read) in base.files().iter().zip(&all) {
+        assert_eq!(file.hash, read.content_hash);
+        assert!(vlie_core::path_from_logical(read.path.as_str()).starts_with(&canonical));
+    }
+    let uncached = prepared.uncached_read_files();
+    assert_eq!(uncached, [all[1].clone()]);
+}

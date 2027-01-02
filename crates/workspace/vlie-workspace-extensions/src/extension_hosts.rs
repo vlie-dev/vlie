@@ -12,16 +12,16 @@ use vlie_extension_wasm::{PackSource, WasmHost};
 use crate::RefusedExtension;
 
 /// The runtime hosts installed together on a workspace database.
-pub struct ExtensionHosts {
-    starlark: StarlarkHost,
+pub struct ExtensionHosts<S = StarlarkHost> {
+    starlark: S,
     wasm: WasmHost,
     info: Vec<ExtensionInfo>,
 }
 
-impl ExtensionHosts {
-    /// Combine `starlark` with a WebAssembly host whose compiled-pack cache lives
-    /// under `wasm_cache_dir`.
-    pub fn with_wasm_cache_dir(starlark: StarlarkHost, wasm_cache_dir: PathBuf) -> Self {
+impl<S: ExtensionHost> ExtensionHosts<S> {
+    /// Combine a declaration extension host with a WebAssembly host whose
+    /// compiled-pack cache lives under `wasm_cache_dir`.
+    pub fn with_wasm_cache_dir(starlark: S, wasm_cache_dir: PathBuf) -> Self {
         // The database's descriptor list owns its structural identities.
         let info = starlark.extensions().to_vec();
         Self {
@@ -69,7 +69,7 @@ impl From<StarlarkHost> for ExtensionHosts {
     }
 }
 
-impl ExtensionHost for ExtensionHosts {
+impl<S: ExtensionHost> ExtensionHost for ExtensionHosts<S> {
     fn extensions(&self) -> &[ExtensionInfo] {
         &self.info
     }

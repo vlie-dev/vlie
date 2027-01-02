@@ -11,9 +11,6 @@ description = "Atomic workspace write transactions, recovery, and dirty-path che
 [lints]
 workspace = true
 
-[features]
-test-utils = []
-
 [dependencies]
 rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }
@@ -24,6 +21,3 @@ vlie-project-model = { path = "../vlie-project-model" }
 vlie-runtime = { path = "../../base/vlie-runtime" }
 vlie-vfs = { path = "../vlie-vfs" }
 
-[dev-dependencies]
-tempfile = "3"
-vlie-test-support = { path = "../../../tests/crates/vlie-test-support" }

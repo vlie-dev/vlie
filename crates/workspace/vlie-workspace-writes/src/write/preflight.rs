@@ -22,14 +22,14 @@ use super::{UnsavedBuffer, WriteBatch, WriteError, WriteOptions};
 
 /// Verified on-disk snapshot of one existing touched file, read once during
 /// preflight so hashing, encoding, and durable backups share the exact bytes.
-pub struct OriginalFile {
+pub(crate) struct OriginalFile {
     pub bytes: Vec<u8>,
     pub permissions: fs::Permissions,
 }
 
 /// Verified, pre-encoded payloads produced by [`preflight_checks`] before any
 /// disk mutation begins.
-pub struct PreparedBatch {
+pub(crate) struct PreparedBatch {
     /// Canonical target path for each touched raw path.
     pub canonical_paths: FxHashMap<PathBuf, PathBuf>,
     /// Verified original bytes and permissions keyed by canonical path.
@@ -77,7 +77,7 @@ fn read_original_once<'a>(
 }
 
 /// Run every pre-flight check before writing anything to disk.
-pub fn preflight_checks(
+pub(crate) fn preflight_checks(
     workspace_root: &Path,
     batch: &WriteBatch,
     options: &WriteOptions,

@@ -8,7 +8,7 @@ use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use vlie_vfs::ChangeKind;
-use vlie_vfs::{OverlayEdit, RawFileEvent, channel::*};
+use vlie_vfs::{OverlayEdit, OverlaySender, RawFileEvent, disk_channel};
 
 fn event(name: &str) -> RawFileEvent {
     RawFileEvent {
@@ -24,8 +24,8 @@ fn a_refused_wake_marker_is_not_a_drop() {
     assert!(tx.send(event("a.java")));
     tx.wake();
     assert_eq!(rx.dropped(), 0);
-    assert!(matches!(rx.try_recv(), Ok(DiskItem::Event(_))));
-    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+    assert_eq!(rx.try_recv_event().unwrap().path, PathBuf::from("a.java"));
+    assert!(matches!(rx.try_recv_event(), Err(TryRecvError::Empty)));
 }
 
 /// REQ-8256: a timeout too long to add to an instant waits without one,
@@ -79,12 +79,22 @@ fn overlay_burst_coalesces_wakes_without_dropping_disk_events_or_overrunning_tim
         disk_rx.try_recv_event().unwrap().path,
         PathBuf::from("c.java")
     );
-    assert!(matches!(disk_rx.try_recv(), Err(TryRecvError::Empty)));
+    assert!(matches!(disk_rx.try_recv_event(), Err(TryRecvError::Empty)));
 
     overlay.send(OverlayEdit::Clear {
         file: vlie_core::FileId::new(0),
     });
-    assert!(matches!(disk_rx.try_recv(), Ok(DiskItem::Wake)));
+    for path in ["after1.java", "after2.java", "after3.java"] {
+        assert!(disk_tx.send(event(path)));
+    }
+    assert!(
+        !disk_tx.send(event("refused.java")),
+        "new overlay wake occupies one slot"
+    );
+    for path in ["after1.java", "after2.java", "after3.java"] {
+        assert_eq!(disk_rx.try_recv_event().unwrap().path, PathBuf::from(path));
+    }
+    assert!(matches!(disk_rx.try_recv_event(), Err(TryRecvError::Empty)));
 
     // A continuous wake stream must not spin `recv_event_timeout` past its
     // deadline.

@@ -591,7 +591,8 @@ compiled root:
   (REQ-9985), and resolve relative `-processorpath` entries against the
   owning build module's directory (`module_dir`). Missing processor
   archives are omitted; refused and unreadable processor entries also
-  produce warnings. A resolved dependency whose authorized open fails is
+  produce warnings. A resolved dependency is reopened through
+  `vlie_sync_core::ResolvedJar::open`; a failed authorized open is
   reported as an unreadable archive. Bootstrap resolves build
   descriptors against the canonical workspace root when available and
   records unpinned Maven and Gradle compilers separately from the JDK
@@ -649,12 +650,13 @@ compiled root:
 - **Extensions**: `collect_extensions` / `apply_extensions`
   (`extensions.rs`) load bundled and trusted `.vlie/extensions/`
   Starlark plugins into a Starlark host and install it together with a
-  Wasmtime host in `ExtensionHosts`, alongside their structural
+  Wasmtime host in `ExtensionHosts`, whose declaration host implements
+  the `ExtensionHost` port. It installs their structural
   `ActiveExtensions` and `ExtensionConfigFiles` inputs (SPC-0333).
 
 ### Git source scope
 
-`vlie_workspace::GitScope` selects Java and Kotlin sources within a
+`vlie_workspace_git::GitScope` selects Java and Kotlin sources within a
 trusted workspace and its trusted repository. All commands disable
 `core.fsmonitor` and optional locks. The working-tree reader uses
 NUL-delimited porcelain v2 status, including untracked but excluding
@@ -793,7 +795,9 @@ source sets.
   `jsMain` or `androidDebug`, resolves dependencies of its own; a source
   set the build links into several compilations, such as `androidMain`
   under every Android variant, or an intermediate source set such as
-  `jvmAndAndroidMain`, is not one. A visited set bounds the walk.
+  `jvmAndAndroidMain`, is not one. The project-model refinement graph
+  (`vlie_project_model::refinement::depending_platforms`) owns the
+  traversal and bounds it with a visited set.
 - **Visible source sets**: Each archive's dependency record gives the
   library's `group:module`. For each depending platform, the variants
   its `kmp_variants` record names for that library feed

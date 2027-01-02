@@ -686,6 +686,8 @@ pub fn read_extension_config(project_root: &Path, names: &ConfigNames) -> Extens
     read_extension_config_with_env(project_root, names, &|name| std::env::var(name))
 }
 
+/// Read extension configuration with environment variables supplied by the
+/// caller. The ordinary reader uses the process environment.
 pub fn read_extension_config_with_env(
     project_root: &Path,
     names: &ConfigNames,
@@ -745,9 +747,9 @@ fn expand(
 }
 
 /// A file an import names: on the disk, or an entry of an archive.
-pub struct ImportTarget {
-    pub disk: PathBuf,
-    pub entry: Option<String>,
+struct ImportTarget {
+    disk: PathBuf,
+    entry: Option<String>,
 }
 
 impl ImportTarget {
@@ -808,7 +810,7 @@ impl ImportTarget {
         }
     }
 
-    pub fn read(&self) -> Result<String, String> {
+    fn read(&self) -> Result<String, String> {
         let Some(entry) = &self.entry else {
             return read_config_file(&self.disk);
         };
@@ -952,7 +954,7 @@ impl ImportReader<'_> {
 }
 
 /// The largest configuration file an extension may read (ADR-0687).
-pub const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
 /// The most configuration files a project may give its extensions.
 const MAX_CONFIG_FILES: usize = 1000;
@@ -968,7 +970,7 @@ fn skipped_dir(name: &str) -> bool {
 /// UTF-8, and any past the first `MAX_CONFIG_FILES` are left out, each
 /// with its reason (REQ-1484). Directories are read in name order, so every
 /// run finds the same files.
-pub fn collect_config_files(
+fn collect_config_files(
     root: &Path,
     names: &BTreeSet<SmolStr>,
 ) -> (Vec<ExtensionConfigFile>, Vec<String>) {
@@ -1020,7 +1022,7 @@ pub fn collect_config_files(
     (files, skipped)
 }
 
-pub fn read_config_file(path: &Path) -> Result<String, String> {
+fn read_config_file(path: &Path) -> Result<String, String> {
     let unreadable = |e: std::io::Error| format!("can't read {}: {e}", path.display());
     let file = vlie_runtime::filesystem::open_read_no_follow(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::InvalidInput {

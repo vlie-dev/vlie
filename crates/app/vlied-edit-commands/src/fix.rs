@@ -413,11 +413,13 @@ pub fn run_fix(
             trust_config_dir: None,
         };
         let outcome = if request.inject_stop {
-            vlie_workspace_writes::write::write_batch_stopping_after_commit(
+            vlie_workspace_writes::write::commit_batch(
                 &loaded.project_root,
                 &batch,
                 &write_opts,
+                |_| Ok(Vec::new()),
             )?
+            .interrupt_cleanup(std::io::Error::other("injected stop before run cleanup"))?
         } else {
             crate::transaction::write_batch(&loaded.project_root, &batch, &write_opts)?
         };

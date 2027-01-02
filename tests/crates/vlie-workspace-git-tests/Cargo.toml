@@ -30,6 +30,7 @@ vlie-runtime = { path = "../../../crates/base/vlie-runtime" }
 vlie-salsa = { path = "../../../crates/base/vlie-salsa", features = ["test-utils"] }
 vlie-sync-core = { path = "../../../crates/workspace/vlie-sync-core" }
 vlie-test-support = { path = "../vlie-test-support" }
+vlie-test-mocks = { path = "../vlie-test-mocks", default-features = false }
 vlie-vfs = { path = "../../../crates/workspace/vlie-vfs" }
 vlie-workspace = { path = "../../../crates/workspace/vlie-workspace" }
 vlie-workspace-extensions = { path = "../../../crates/workspace/vlie-workspace-extensions" }

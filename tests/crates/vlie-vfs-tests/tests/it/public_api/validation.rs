@@ -33,26 +33,6 @@ fn loaded(vfs: &mut Vfs, path: &Path) -> FileId {
 }
 
 #[test]
-fn review_staging_reads_held_non_source_before_application() {
-    let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("source.txt");
-    std::fs::write(&path, "original").unwrap();
-    let mut vfs = Vfs::new();
-    let file = vfs.intern_file(&path, FileLanguage::Unknown);
-    vfs.load_file(file).unwrap();
-    std::fs::write(&path, "staged").unwrap();
-    let stage = vfs
-        .prepare_disk_stage(&[event(&path, ChangeKind::Modified)])
-        .read();
-    std::fs::write(&path, "later").unwrap();
-    let changes = vfs
-        .apply_disk_stage(stage, |_| FileDurability::Medium)
-        .changes;
-    assert_eq!(changes.len(), 1);
-    assert_eq!(changes[0].new_content.as_ref(), "staged");
-}
-
-#[test]
 fn rescan_does_not_infer_deletion_of_unadmitted_held_paths() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
@@ -552,4 +532,26 @@ fn created_directory_replacing_held_file_reports_unread() {
         recovered.changes[0].new_content.as_ref(),
         "class Replaced { int ok; }"
     );
+}
+
+#[test]
+fn absent_new_source_never_acquires_an_identity() {
+    let tmp = tempfile::tempdir().unwrap();
+    let missing = tmp.path().join("Missing.kt");
+    let present = java(tmp.path(), "Present.java", "class Present {}");
+    let mut vfs = Vfs::new();
+    let result = vfs.validate_disk_events(
+        &[
+            event(&missing, ChangeKind::Created),
+            event(&present, ChangeKind::Created),
+        ],
+        |_| FileDurability::High,
+    );
+    assert!(result.unread.is_empty());
+    assert_eq!(result.deduplicated, 1);
+    assert_eq!(result.changes.len(), 1);
+    assert_eq!(result.changes[0].kind, ChangeKind::Created);
+    assert_eq!(result.changes[0].durability, FileDurability::High);
+    assert_eq!(vfs.lookup(&missing), None);
+    assert_eq!(vfs.lookup(&present), Some(result.changes[0].file));
 }

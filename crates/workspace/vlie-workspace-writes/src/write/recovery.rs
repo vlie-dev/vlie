@@ -12,20 +12,16 @@ use vlie_runtime::filesystem;
 use rustc_hash::FxHashSet;
 use vlie_vfs::SourceEncoding;
 
-use super::FaultHook;
+use super::TransactionStorage;
 use super::apply::record_parent;
-use super::fs_ops::{flush_dir, hash_file_on_disk, restore_copy, symlink_target};
+use super::fs_ops::{hash_file_on_disk, restore_copy, symlink_target};
 use super::manifest::{
     Manifest, ManifestEntry, backup_path, check_recovery_path, read_manifest, run_dir,
-    validate_backup_name, validate_run_id,
+    validate_backup_name,
 };
 use super::{RestoreOutcome, WriteError};
 
 fn check_run_dir(workspace_root: &Path, run_id: &str) -> Result<PathBuf, WriteError> {
-    validate_run_id(run_id).map_err(|source| WriteError::Io {
-        path: run_dir(workspace_root, run_id),
-        source,
-    })?;
     let dir = run_dir(workspace_root, run_id);
     check_recovery_path(workspace_root, &dir).map_err(|source| WriteError::Io {
         path: dir.clone(),
@@ -137,10 +133,10 @@ fn validate_manifest_paths(
 /// in [`RestoreOutcome::skipped`]. Removes the run directory when no conflicts
 /// remain; when `skipped` is non-empty, keeps the run directory so backups
 /// remain available until the caller invokes [`discard_unlocked`].
-pub(crate) fn restore_unlocked<H: FaultHook>(
+pub(crate) fn restore_unlocked<H: TransactionStorage>(
     workspace_root: &Path,
     run_id: &str,
-    hook: &mut H,
+    storage: &mut H,
 ) -> Result<RestoreOutcome, WriteError> {
     let dir = check_run_dir(workspace_root, run_id)?;
     let manifest = read_manifest(&dir).map_err(|source| WriteError::Io {
@@ -188,9 +184,8 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
                 })?;
                 if current == *written_hash {
                     let src = backup_path(&dir, backup);
-                    hook.before_rollback_restore(from)
-                        .and_then(|()| restore_copy(&src, from))
-                        .and_then(|()| filesystem::remove_file(to))
+                    restore_copy(storage, &src, from)
+                        .and_then(|()| storage.remove_file(to))
                         .map_err(|source| WriteError::RestoreIncomplete {
                             path: to.clone(),
                             run_id: run_id.to_owned(),
@@ -256,8 +251,8 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
             }
         })?;
         if temp_exists {
-            hook.before_rollback_temp_remove(temp_path)
-                .and_then(|()| filesystem::remove_file(temp_path))
+            storage
+                .remove_file(temp_path)
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: temp_path.clone(),
                     run_id: run_id.to_owned(),
@@ -280,13 +275,11 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         })?;
         if current == *written_hash {
             let src = backup_path(&dir, backup);
-            hook.before_rollback_restore(path)
-                .and_then(|()| restore_copy(&src, path))
-                .map_err(|source| WriteError::RestoreIncomplete {
-                    path: path.clone(),
-                    run_id: run_id.to_owned(),
-                    source,
-                })?;
+            restore_copy(storage, &src, path).map_err(|source| WriteError::RestoreIncomplete {
+                path: path.clone(),
+                run_id: run_id.to_owned(),
+                source,
+            })?;
             outcome.restored.push(path.clone());
             record_parent(&mut touched_dirs, path);
         } else if current != *original_hash {
@@ -313,8 +306,8 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
             source,
         })?;
         if current == *written_hash {
-            hook.before_rollback_restore(path)
-                .and_then(|()| filesystem::remove_file(path))
+            storage
+                .remove_file(path)
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: path.clone(),
                     run_id: run_id.to_owned(),
@@ -340,13 +333,11 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
         };
         if !exists(path)? {
             let src = backup_path(&dir, backup);
-            hook.before_rollback_restore(path)
-                .and_then(|()| restore_copy(&src, path))
-                .map_err(|source| WriteError::RestoreIncomplete {
-                    path: path.clone(),
-                    run_id: run_id.to_owned(),
-                    source,
-                })?;
+            restore_copy(storage, &src, path).map_err(|source| WriteError::RestoreIncomplete {
+                path: path.clone(),
+                run_id: run_id.to_owned(),
+                source,
+            })?;
             outcome.restored.push(path.clone());
             record_parent(&mut touched_dirs, path);
         } else {
@@ -370,21 +361,21 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
             }
         })?;
         if touched_exists {
-            hook.before_rollback_flush(touched)
-                .and_then(|()| flush_dir(touched))
+            storage
+                .flush_directory(touched)
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: touched.clone(),
                     run_id: run_id.to_owned(),
                     source,
                 })?;
-            hook.on_dir_flush(touched);
         }
     }
 
     // Remove the run directory only when every entry resolved cleanly without
     // conflicts; otherwise keep the backups until the caller calls `discard`.
     if outcome.skipped.is_empty() {
-        filesystem::remove_directory_tree(&dir)
+        storage
+            .remove_directory_tree(&dir)
             .map_err(|source| WriteError::Io { path: dir, source })?;
     }
 
@@ -392,9 +383,15 @@ pub(crate) fn restore_unlocked<H: FaultHook>(
 }
 
 /// Delete `.vlie/transactions/<run_id>/`.
-pub(crate) fn discard_unlocked(workspace_root: &Path, run_id: &str) -> Result<(), WriteError> {
+pub(crate) fn discard_unlocked(
+    workspace_root: &Path,
+    run_id: &str,
+    storage: &mut impl TransactionStorage,
+) -> Result<(), WriteError> {
     let dir = check_run_dir(workspace_root, run_id)?;
-    filesystem::remove_directory_tree(&dir).map_err(|source| WriteError::Io { path: dir, source })
+    storage
+        .remove_directory_tree(&dir)
+        .map_err(|source| WriteError::Io { path: dir, source })
 }
 
 fn exists(path: &Path) -> Result<bool, WriteError> {

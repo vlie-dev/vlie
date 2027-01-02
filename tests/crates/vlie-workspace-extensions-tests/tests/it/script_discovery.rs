@@ -196,3 +196,29 @@ fn duplicate_script_name_with_broken_entry_is_refused_in_both_list_and_collect()
     assert_eq!(listed.refused.len(), 2, "{:?}", listed.refused);
     assert_eq!(collected.refused.len(), 2, "{:?}", collected.refused);
 }
+
+#[test]
+fn trusted_script_overrides_bundled_identity_even_with_a_new_name() {
+    let root = tempfile::tempdir().unwrap();
+    write(root.path(), "deprecated-callers", "local-callers", ENTRY);
+    let trusted = collect_scripts(root.path(), ExtensionTrust::Trusted);
+    assert_eq!(
+        names(&trusted),
+        ["local-callers", "replace-deprecated-call"]
+    );
+    assert_eq!(trusted.scripts["local-callers"].entry.as_ref(), ENTRY);
+    assert!(matches!(
+        trusted.scripts["local-callers"].origin,
+        ExtensionOrigin::Project(_)
+    ));
+    assert!(trusted.refused.is_empty());
+    let untrusted = collect_scripts(root.path(), ExtensionTrust::Untrusted);
+    assert_eq!(
+        names(&untrusted),
+        ["deprecated-callers", "replace-deprecated-call"]
+    );
+    assert_eq!(
+        untrusted.scripts["deprecated-callers"].origin,
+        ExtensionOrigin::Bundled
+    );
+}

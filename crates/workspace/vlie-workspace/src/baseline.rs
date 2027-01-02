@@ -262,7 +262,7 @@ pub fn read_baseline(path: &Path, project_root: &Path) -> Result<Baseline, Basel
     parse_baseline(bytes.as_slice(), project_root, path)
 }
 
-pub fn parse_baseline(
+fn parse_baseline(
     bytes: &[u8],
     project_root: &Path,
     path: &Path,

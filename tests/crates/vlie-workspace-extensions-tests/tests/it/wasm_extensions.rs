@@ -243,3 +243,78 @@ fn a_pack_cannot_observe_a_same_named_pack_in_another_workspace() {
         .collect();
     assert_eq!(cached.len(), 2);
 }
+
+#[test]
+fn composite_host_distinguishes_cancellation_and_unknown_extension() {
+    use vlie_extension_abi::{Access, CallError, ClassDecl, ClassKind, Modality, PluginFailure};
+    use vlie_test_mocks::MockExtensionHost;
+
+    let empty = ExtensionHosts::with_wasm_cache_dir(StarlarkHost::default(), "unused".into());
+    let class = ClassDecl {
+        name: "C".into(),
+        kind: ClassKind::Class,
+        access: Access::Public,
+        modality: Modality::Open,
+        modifiers: Vec::new(),
+        annotations: Vec::new(),
+        type_params: Vec::new(),
+        fields: Vec::new(),
+        properties: Vec::new(),
+        record_components: Vec::new(),
+        constructors: Vec::new(),
+        methods: Vec::new(),
+        nested: Vec::new(),
+        enclosing: Vec::new(),
+        package: Default::default(),
+        imports: Vec::new(),
+        superclass: None,
+        interfaces: Vec::new(),
+        config: Vec::new(),
+    };
+    assert!(empty.extensions().is_empty());
+    assert_eq!(
+        empty.evaluate("missing", &class, &|| true),
+        Err(CallError::Cancelled)
+    );
+    assert_eq!(
+        empty.evaluate("missing", &class, &|| false),
+        Err(CallError::Failed(PluginFailure::NotLoaded(
+            "missing".into()
+        )))
+    );
+
+    let real = starlark();
+    let expected = real.evaluate("good", &class, &|| false).unwrap();
+    assert!(!expected.facts.is_empty());
+    let mock = MockExtensionHost::new(real.extensions().to_vec());
+    mock.script("good", "C", Ok(expected.clone()));
+    let real = ExtensionHosts::with_wasm_cache_dir(real, "unused".into());
+    let substitute = ExtensionHosts::with_wasm_cache_dir(mock, "unused".into());
+
+    // The real adapter and substitute obey the same dispatch and
+    // cancellation contract through the composite port.
+    for host in [
+        &real as &dyn ExtensionHost,
+        &substitute as &dyn ExtensionHost,
+    ] {
+        assert_eq!(host.extensions()[0].id, "good");
+        assert_eq!(
+            host.evaluate("good", &class, &|| false),
+            Ok(expected.clone())
+        );
+        assert_eq!(
+            host.evaluate("good", &class, &|| true),
+            Err(CallError::Cancelled)
+        );
+        assert_eq!(
+            host.evaluate("missing", &class, &|| true),
+            Err(CallError::Cancelled)
+        );
+        assert_eq!(
+            host.evaluate("missing", &class, &|| false),
+            Err(CallError::Failed(PluginFailure::NotLoaded(
+                "missing".into()
+            )))
+        );
+    }
+}

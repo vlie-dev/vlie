@@ -121,3 +121,104 @@ fn publish_rejects_unrepresentable_file_count_and_compacts_build_and_refresh() {
     let unpublishable = SiblingBase::test_snapshot(root, oversized_paths, oversized_files);
     assert!(publish_sibling_base_with_max(unpublishable, 2).is_none());
 }
+
+#[test]
+fn exported_ids_preserve_valid_sparse_values_and_compact_invalid_values() {
+    let text: Arc<str> = Arc::from("class C {}");
+    let hash = vlie_core::ContentHash::of(&text);
+    let interner = ContentInterner::new();
+    let partition = InternerPartition::new(
+        TenantId::LOCAL,
+        vlie_project_model::repo_group_id(std::path::Path::new("")),
+    );
+    let interned = interner.intern(partition, hash, vlie_core::Language::Java, text);
+    let file = |file_id| SiblingFile {
+        file_id,
+        language: FileLanguage::Java,
+        encoding: SourceEncoding::default(),
+        hash,
+        undecodable: None,
+        disk_mtime: None,
+        interned: Arc::clone(&interned),
+        version: None,
+        module: None,
+        compilation: None,
+        classpath_incomplete: false,
+        trusted: false,
+    };
+    let max = SnapshotIdentityNamespace::max_id_exclusive(2);
+    let last_valid = FileId::new(max - 1);
+    let mut files = [file(last_valid), file(FileId::new(0))];
+    assert!(normalize_snapshot_file_ids_with_max(&mut files, 2).is_ok());
+    assert_eq!(
+        files.each_ref().map(|file| file.file_id),
+        [last_valid, FileId::new(0)]
+    );
+    for bad_id in [
+        FileId::INVALID,
+        last_valid,
+        FileId::new(max),
+        FileId::new(FileId::RESERVED_BIT),
+    ] {
+        let mut files = [file(last_valid), file(bad_id)];
+        assert!(normalize_snapshot_file_ids_with_max(&mut files, 2).is_ok());
+        assert_eq!(
+            files.each_ref().map(|file| file.file_id),
+            [FileId::new(0), FileId::new(1)]
+        );
+        assert!(
+            files
+                .iter()
+                .all(|file| Arc::ptr_eq(&file.interned, &interned))
+        );
+    }
+    assert!(matches!(
+        normalize_snapshot_file_ids_with_max(&mut files, 1),
+        Err(SnapshotIdentityError::FileCountOutOfRange {
+            file_count: 2,
+            max: 1
+        })
+    ));
+    assert_eq!(
+        files.each_ref().map(|file| file.file_id),
+        [last_valid, FileId::new(0)]
+    );
+}
+
+#[test]
+fn refreshed_snapshot_uses_disk_content_even_with_an_editor_overlay() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let path = root.join("Source.java");
+    let disk = "class Source { int disk; }";
+    let overlay = "class Source { int unsaved; }";
+    fs::write(&path, disk).unwrap();
+    let mut vfs = Vfs::new();
+    let mut db = VlieDatabase::new();
+    let id = vfs.intern_file(&path, FileLanguage::Java);
+    vfs.load_file(id).unwrap();
+    assert!(vfs.set_overlay(id, overlay));
+    let interner = ContentInterner::new();
+    let partition =
+        InternerPartition::new(TenantId::LOCAL, vlie_project_model::repo_group_id(&root));
+    let (snapshot, _retention) = refresh_sibling_base(
+        &mut db,
+        &vfs,
+        RefreshSiblingBaseArgs {
+            root: &root,
+            model_fingerprint: 0,
+            files_indexed: &[id],
+            copy_keepers: &BTreeSet::new(),
+            generated_roots_rel: Vec::new(),
+            interner: &interner,
+            partition,
+        },
+    );
+    let snapshot = snapshot.unwrap();
+    assert_eq!(snapshot.relative_paths(), [PathBuf::from("Source.java")]);
+    let file = &snapshot.files()[0];
+    assert_eq!(file.interned.content().as_ref(), disk);
+    assert_eq!(file.hash, vlie_core::ContentHash::of(disk));
+    assert_ne!(file.hash, vlie_core::ContentHash::of(overlay));
+    assert!(vfs.has_overlay(id));
+}

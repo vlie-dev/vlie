@@ -10,11 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_core::ContentHash;
 use vlie_runtime::filesystem;
 
-use super::FaultHook;
-use super::fs_ops::{
-    atomic_move_new, atomic_rename, flush_dir, open_create_new, open_exclusive_temp, restore_copy,
-    write_and_sync, write_and_sync_temp,
-};
+use super::TransactionStorage;
+use super::fs_ops::restore_copy;
 use super::manifest::{
     Manifest, ManifestEntry, backup_path, write_backup_bytes, write_manifest_and_flush_tree,
 };
@@ -31,17 +28,17 @@ fn canonical_of<'a>(prepared: &'a PreparedBatch, path: &'a Path) -> &'a Path {
 /// Step 1: durably copy every file that will be replaced, deleted, or moved
 /// into `<run_dir>/files/`, persist `manifest.json`, and flush the backup
 /// directory tree before any source file is mutated.
-pub fn stage_backups_and_manifest<H: FaultHook>(
+pub(crate) fn stage_backups_and_manifest<H: TransactionStorage>(
     workspace_root: &Path,
     dir: &Path,
     run_id: &str,
     batch: &WriteBatch,
     prepared: &PreparedBatch,
-    hook: &mut H,
+    storage: &mut H,
 ) -> Result<Manifest, WriteError> {
     let mut backup_names: FxHashMap<PathBuf, String> = FxHashMap::default();
     let mut next_backup = 0usize;
-    let mut ensure_backup = |path: &Path, hook: &mut H| -> Result<String, WriteError> {
+    let mut ensure_backup = |path: &Path, storage: &mut H| -> Result<String, WriteError> {
         let canon = canonical_of(prepared, path);
         if let Some(existing) = backup_names.get(canon) {
             return Ok(existing.clone());
@@ -63,12 +60,12 @@ pub fn stage_backups_and_manifest<H: FaultHook>(
             })?;
         let name = format!("{next_backup}.bak");
         next_backup += 1;
-        write_backup_bytes(&orig.bytes, &orig.permissions, dir, &name, hook).map_err(|source| {
-            WriteError::Io {
+        write_backup_bytes(&orig.bytes, &orig.permissions, dir, &name, storage).map_err(
+            |source| WriteError::Io {
                 path: path.to_path_buf(),
                 source,
-            }
-        })?;
+            },
+        )?;
         backup_names.insert(canon.to_path_buf(), name.clone());
         Ok(name)
     };
@@ -77,7 +74,7 @@ pub fn stage_backups_and_manifest<H: FaultHook>(
     let mut written_hashes: FxHashMap<&Path, ContentHash> = FxHashMap::default();
 
     for (rep, temp_path) in batch.replacements.iter().zip(prepared.temp_paths.iter()) {
-        let backup = ensure_backup(&rep.path, hook)?;
+        let backup = ensure_backup(&rep.path, storage)?;
         let written_hash = ContentHash::of(&rep.new_text);
         written_hashes.insert(canonical_of(prepared, &rep.path), written_hash);
         entries.push(ManifestEntry::Replace {
@@ -99,7 +96,7 @@ pub fn stage_backups_and_manifest<H: FaultHook>(
     }
 
     for mv in &batch.moves {
-        let backup = ensure_backup(&mv.from, hook)?;
+        let backup = ensure_backup(&mv.from, storage)?;
         let written_hash = written_hashes
             .get(canonical_of(prepared, &mv.from))
             .copied()
@@ -115,7 +112,7 @@ pub fn stage_backups_and_manifest<H: FaultHook>(
     }
 
     for del in &batch.deletes {
-        let backup = ensure_backup(&del.path, hook)?;
+        let backup = ensure_backup(&del.path, storage)?;
         entries.push(ManifestEntry::Delete {
             path: canonical_of(prepared, &del.path).to_path_buf(),
             backup,
@@ -128,7 +125,7 @@ pub fn stage_backups_and_manifest<H: FaultHook>(
         run_id: run_id.to_owned(),
         entries,
     };
-    write_manifest_and_flush_tree(workspace_root, dir, &manifest, hook).map_err(|source| {
+    write_manifest_and_flush_tree(workspace_root, dir, &manifest, storage).map_err(|source| {
         WriteError::Io {
             path: dir.to_path_buf(),
             source,
@@ -150,22 +147,20 @@ pub(crate) struct ApplyState {
 
 /// Steps 2 & 3: write sibling temporaries, rename them into place, create new
 /// files, move files, delete files last, and flush every touched directory.
-pub(crate) fn execute_write<H: FaultHook>(
+pub(crate) fn execute_write<H: TransactionStorage>(
     batch: &WriteBatch,
     prepared: &PreparedBatch,
     state: &mut ApplyState,
-    hook: &mut H,
+    storage: &mut H,
 ) -> Result<(), WriteError> {
     // Step 2: exclusively create each sibling temp file, track it immediately,
     // write encoded bytes with original permissions, and flush it.
-    for (index, ((rep, temp_path), bytes)) in batch
+    for ((rep, temp_path), bytes) in batch
         .replacements
         .iter()
         .zip(prepared.temp_paths.iter())
         .zip(prepared.replacement_bytes.iter())
-        .enumerate()
     {
-        hook.on_mutation_start(temp_path);
         let canon = prepared
             .canonical_paths
             .get(&rep.path)
@@ -180,7 +175,7 @@ pub(crate) fn execute_write<H: FaultHook>(
                 })?
                 .permissions(),
         };
-        let mut file = open_exclusive_temp(temp_path).map_err(|source| {
+        let mut file = storage.create_new(temp_path).map_err(|source| {
             if source.kind() == io::ErrorKind::AlreadyExists {
                 WriteError::TargetExists {
                     path: temp_path.clone(),
@@ -197,8 +192,8 @@ pub(crate) fn execute_write<H: FaultHook>(
         state.temp_files_written.push(temp_path.clone());
         record_parent(&mut state.touched_dirs, temp_path);
 
-        hook.after_open_temp(index, temp_path)
-            .and_then(|()| write_and_sync_temp(&mut file, bytes, &perms))
+        storage
+            .write_file(temp_path, &mut file, bytes, Some(&perms))
             .map_err(|source| WriteError::Io {
                 path: temp_path.clone(),
                 source,
@@ -212,38 +207,32 @@ pub(crate) fn execute_write<H: FaultHook>(
         .zip(prepared.temp_paths.iter())
         .enumerate()
     {
-        hook.on_mutation_start(&rep.path);
-        hook.before_rename(index, &rep.path)
+        storage
+            .rename(temp_path, &rep.path)
             .map_err(|source| WriteError::Io {
                 path: rep.path.clone(),
                 source,
             })?;
-        atomic_rename(temp_path, &rep.path).map_err(|source| WriteError::Io {
-            path: rep.path.clone(),
-            source,
-        })?;
         state.replaced_indices.push(index);
         record_parent(&mut state.touched_dirs, &rep.path);
     }
 
     // Step 3b: create new files with create-new semantics (REQ-0677), tracking
     // ownership immediately after opening so partial writes roll back cleanly.
-    for (index, (create, bytes)) in batch
-        .creates
-        .iter()
-        .zip(prepared.create_bytes.iter())
-        .enumerate()
-    {
-        hook.on_mutation_start(&create.path);
+    for (create, bytes) in batch.creates.iter().zip(prepared.create_bytes.iter()) {
         if let Some(parent) = create.path.parent() {
-            ensure_parent_dirs(parent, &mut state.created_dirs, &mut state.touched_dirs).map_err(
-                |source| WriteError::Io {
-                    path: parent.to_path_buf(),
-                    source,
-                },
-            )?;
+            ensure_parent_dirs(
+                parent,
+                &mut state.created_dirs,
+                &mut state.touched_dirs,
+                storage,
+            )
+            .map_err(|source| WriteError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
         }
-        let mut file = open_create_new(&create.path).map_err(|source| {
+        let mut file = storage.create_new(&create.path).map_err(|source| {
             if source.kind() == io::ErrorKind::AlreadyExists {
                 WriteError::TargetExists {
                     path: create.path.clone(),
@@ -258,8 +247,8 @@ pub(crate) fn execute_write<H: FaultHook>(
         state.created_paths.push(create.path.clone());
         record_parent(&mut state.touched_dirs, &create.path);
 
-        hook.after_open_create(index, &create.path)
-            .and_then(|()| write_and_sync(&mut file, bytes))
+        storage
+            .write_file(&create.path, &mut file, bytes, None)
             .map_err(|source| WriteError::Io {
                 path: create.path.clone(),
                 source,
@@ -269,56 +258,60 @@ pub(crate) fn execute_write<H: FaultHook>(
     // Step 3c: create directories needed by moves and move files without
     // overwriting a target created concurrently (REQ-0677).
     for mv in &batch.moves {
-        hook.on_mutation_start(&mv.to);
         if let Some(parent) = mv.to.parent() {
-            ensure_parent_dirs(parent, &mut state.created_dirs, &mut state.touched_dirs).map_err(
-                |source| WriteError::Io {
-                    path: parent.to_path_buf(),
-                    source,
-                },
-            )?;
+            ensure_parent_dirs(
+                parent,
+                &mut state.created_dirs,
+                &mut state.touched_dirs,
+                storage,
+            )
+            .map_err(|source| WriteError::Io {
+                path: parent.to_path_buf(),
+                source,
+            })?;
         }
-        atomic_move_new(&mv.from, &mv.to).map_err(|source| {
-            if source.kind() == io::ErrorKind::AlreadyExists {
-                WriteError::TargetExists {
-                    path: mv.to.clone(),
+        storage
+            .rename_no_replace(&mv.from, &mv.to)
+            .map_err(|source| {
+                if source.kind() == io::ErrorKind::AlreadyExists {
+                    WriteError::TargetExists {
+                        path: mv.to.clone(),
+                    }
+                } else {
+                    WriteError::Io {
+                        path: mv.to.clone(),
+                        source,
+                    }
                 }
-            } else {
-                WriteError::Io {
-                    path: mv.to.clone(),
-                    source,
-                }
-            }
-        })?;
+            })?;
         state.moved_pairs.push((mv.from.clone(), mv.to.clone()));
         record_parent(&mut state.touched_dirs, &mv.from);
         record_parent(&mut state.touched_dirs, &mv.to);
     }
 
     // Step 3d: delete files last.
-    for (index, del) in batch.deletes.iter().enumerate() {
-        hook.on_mutation_start(&del.path);
-        hook.before_delete(index, &del.path)
+    for del in &batch.deletes {
+        storage
+            .remove_file(&del.path)
             .map_err(|source| WriteError::Io {
                 path: del.path.clone(),
                 source,
             })?;
-        filesystem::remove_file(&del.path).map_err(|source| WriteError::Io {
-            path: del.path.clone(),
-            source,
-        })?;
-        state.deleted_paths.push(del.path.clone());
+        state
+            .deleted_paths
+            .push(canonical_of(prepared, &del.path).to_path_buf());
         record_parent(&mut state.touched_dirs, &del.path);
     }
 
     // Step 3e: flush every touched directory (including newly created
     // directories and their pre-existing parents) on Unix.
     for dir in &state.touched_dirs {
-        flush_dir(dir).map_err(|source| WriteError::Io {
-            path: dir.clone(),
-            source,
-        })?;
-        hook.on_dir_flush(dir);
+        storage
+            .flush_directory(dir)
+            .map_err(|source| WriteError::Io {
+                path: dir.clone(),
+                source,
+            })?;
     }
 
     Ok(())
@@ -327,12 +320,12 @@ pub(crate) fn execute_write<H: FaultHook>(
 /// Roll back every applied change in reverse order. If any restore, cleanup, or
 /// flush step fails, stop immediately, preserve `.vlie/transactions/<run>/`,
 /// and return [`WriteError::RestoreIncomplete`].
-pub(crate) fn rollback<H: FaultHook>(
+pub(crate) fn rollback<H: TransactionStorage>(
     dir: &Path,
     run_id: &str,
     manifest: &Manifest,
     state: &ApplyState,
-    hook: &mut H,
+    storage: &mut H,
 ) -> Result<(), WriteError> {
     let mut touched_dirs = state.touched_dirs.clone();
 
@@ -348,21 +341,21 @@ pub(crate) fn rollback<H: FaultHook>(
     for deleted in state.deleted_paths.iter().rev() {
         if let Some(&backup_name) = delete_backups.get(deleted.as_path()) {
             let src = backup_path(dir, backup_name);
-            hook.before_rollback_restore(deleted)
-                .and_then(|()| restore_copy(&src, deleted))
-                .map_err(|source| WriteError::RestoreIncomplete {
+            restore_copy(storage, &src, deleted).map_err(|source| {
+                WriteError::RestoreIncomplete {
                     path: deleted.clone(),
                     run_id: run_id.to_owned(),
                     source,
-                })?;
+                }
+            })?;
             record_parent(&mut touched_dirs, deleted);
         }
     }
 
     // 2. Move moved files back.
     for (from, to) in state.moved_pairs.iter().rev() {
-        hook.before_rollback_restore(from)
-            .and_then(|()| atomic_rename(to, from))
+        storage
+            .rename(to, from)
             .map_err(|source| WriteError::RestoreIncomplete {
                 path: to.clone(),
                 run_id: run_id.to_owned(),
@@ -374,8 +367,8 @@ pub(crate) fn rollback<H: FaultHook>(
 
     // 3. Remove created files.
     for created in state.created_paths.iter().rev() {
-        hook.before_rollback_restore(created)
-            .and_then(|()| filesystem::remove_file(created))
+        storage
+            .remove_file(created)
             .map_err(|source| WriteError::RestoreIncomplete {
                 path: created.clone(),
                 run_id: run_id.to_owned(),
@@ -396,13 +389,11 @@ pub(crate) fn rollback<H: FaultHook>(
     for &index in state.replaced_indices.iter().rev() {
         if let Some(&(path, backup_name)) = replace_entries.get(index) {
             let src = backup_path(dir, backup_name);
-            hook.before_rollback_restore(path)
-                .and_then(|()| restore_copy(&src, path))
-                .map_err(|source| WriteError::RestoreIncomplete {
-                    path: path.to_path_buf(),
-                    run_id: run_id.to_owned(),
-                    source,
-                })?;
+            restore_copy(storage, &src, path).map_err(|source| WriteError::RestoreIncomplete {
+                path: path.to_path_buf(),
+                run_id: run_id.to_owned(),
+                source,
+            })?;
             record_parent(&mut touched_dirs, path);
         }
     }
@@ -417,8 +408,8 @@ pub(crate) fn rollback<H: FaultHook>(
                 source,
             }
         })? {
-            hook.before_rollback_temp_remove(temp)
-                .and_then(|()| filesystem::remove_file(temp))
+            storage
+                .remove_file(temp)
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: temp.clone(),
                     run_id: run_id.to_owned(),
@@ -437,7 +428,7 @@ pub(crate) fn rollback<H: FaultHook>(
                 source,
             }
         })? {
-            filesystem::remove_directory(created_dir).map_err(|source| {
+            storage.remove_directory(created_dir).map_err(|source| {
                 WriteError::RestoreIncomplete {
                     path: created_dir.clone(),
                     run_id: run_id.to_owned(),
@@ -458,14 +449,13 @@ pub(crate) fn rollback<H: FaultHook>(
                 source,
             }
         })? {
-            hook.before_rollback_flush(touched)
-                .and_then(|()| flush_dir(touched))
+            storage
+                .flush_directory(touched)
                 .map_err(|source| WriteError::RestoreIncomplete {
                     path: touched.clone(),
                     run_id: run_id.to_owned(),
                     source,
                 })?;
-            hook.on_dir_flush(touched);
         }
     }
 
@@ -479,6 +469,7 @@ fn ensure_parent_dirs(
     dir: &Path,
     created: &mut Vec<PathBuf>,
     touched_dirs: &mut FxHashSet<PathBuf>,
+    storage: &mut impl TransactionStorage,
 ) -> io::Result<()> {
     if dir.as_os_str().is_empty() || filesystem::workspace_path_exists(dir)? {
         return Ok(());
@@ -496,7 +487,7 @@ fn ensure_parent_dirs(
         touched_dirs.insert(cur.to_path_buf());
     }
     for subdir in missing.into_iter().rev() {
-        filesystem::create_directory(&subdir)?;
+        storage.create_directory(&subdir)?;
         touched_dirs.insert(subdir.clone());
         created.push(subdir);
     }

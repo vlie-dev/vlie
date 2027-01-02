@@ -164,23 +164,39 @@ Three architectural options govern this boundary:
 Chosen outside-system ports, their production adapters, and their shared
 in-memory test substitutes in `tests/crates/vlie-test-mocks/`:
 
-| Port trait            | Owning crate                     | Production adapter                                                                                   | Shared test substitute      |
-| --------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------- |
-| `TextLoader`          | `vlie-salsa`                     | `DiskTextLoader` (`vlie-workspace` over `vlie-vfs::DiskTextSource`)                                  | `MemoryTextLoader`          |
-| `PersistedReader`     | `vlie-salsa`                     | `CheckoutReader` (`vlie-item-tree` over `vlie-store::Store`)                                         | `MemoryPersistedReader`     |
-| `ExtensionHost`       | `vlie-extension-abi`             | `StarlarkHost` (`vlie-extension-starlark`), `WasmHost` (`vlie-extension-wasm`)                       | `MockExtensionHost`         |
-| `ProcessRunner`       | `vlie-core`                      | `OsProcessRunner` (`vlie-core`), `TimedProcessRunner` and `TimedLoginShellRunner` (`vlie-sync-core`) | `MockProcessRunner`         |
-| `ReleaseTransport`    | `vlie-release-check`             | `UreqReleaseTransport` (`vlie-release-check`)                                                        | `MockReleaseTransport`      |
-| `Clock`               | `vlie-release-check`             | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
-| `PathProbe`           | `vlie-compiler-options`          | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
-| `CostLedger`          | `vlie-analysis`                  | `StoreCosts` (`vlied-check`)                                                                         | `MemoryCostLedger`          |
-| `LibrarySourceReader` | `vlie-ide-declaration-rendering` | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                     | `MemoryLibrarySourceReader` |
-| `Analysis`            | `vlie-script-execution`          | `CheckAnalysis` (`vlied-script-commands`)                                                            | `MemoryScriptAnalysis`      |
-| `EvalHost`            | `vlie-mcp`                       | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
+| Port trait                      | Owning crate                     | Production adapter                                                                                   | Shared test substitute      |
+| ------------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------- |
+| `TextLoader`                    | `vlie-salsa`                     | `DiskTextLoader` (`vlie-workspace` over `vlie-vfs::DiskTextSource`)                                  | `MemoryTextLoader`          |
+| `PersistedReader`               | `vlie-salsa`                     | `CheckoutReader` (`vlie-item-tree` over `vlie-store::Store`)                                         | `MemoryPersistedReader`     |
+| `ExtensionHost`                 | `vlie-extension-abi`             | `StarlarkHost` (`vlie-extension-starlark`), `WasmHost` (`vlie-extension-wasm`)                       | `MockExtensionHost`         |
+| `ProcessRunner`                 | `vlie-core`                      | `OsProcessRunner` (`vlie-core`), `TimedProcessRunner` and `TimedLoginShellRunner` (`vlie-sync-core`) | `MockProcessRunner`         |
+| `ReleaseTransport`              | `vlie-release-check`             | `UreqReleaseTransport` (`vlie-release-check`)                                                        | `MockReleaseTransport`      |
+| `Clock`                         | `vlie-release-check`             | `SystemClock` (`vlie-release-check`)                                                                 | `FakeClock`                 |
+| `PathProbe`                     | `vlie-compiler-options`          | `OsPathProbe` (`vlie-runtime`)                                                                       | `MockPathProbe`             |
+| `CostLedger`                    | `vlie-analysis`                  | `StoreCosts` (`vlied-check`)                                                                         | `MemoryCostLedger`          |
+| `LibrarySourceReader`           | `vlie-ide-declaration-rendering` | `ZipLibrarySourceReader` (`vlie-ide-declaration-rendering`, via `SourceArchive`)                     | `MemoryLibrarySourceReader` |
+| `Analysis`                      | `vlie-script-execution`          | `CheckAnalysis` (`vlied-script-commands`)                                                            | `MemoryScriptAnalysis`      |
+| `EvalHost`                      | `vlie-mcp`                       | `ScriptHost` (`vlied`)                                                                               | `MockEvalHost`              |
+| `DiskStageSource`               | `vlie-vfs`                       | `DiskReader`                                                                                         | `MemoryDiskStageSource`     |
+| `WatchFactory` / `WatchBackend` | `vlie-vfs`                       | Native notify factory and watcher                                                                    | `MemoryWatchFactory`        |
+| `TransactionStorage`            | `vlie-workspace-writes`          | `NativeTransactionStorage`                                                                           | `ScriptedFault`             |
 
-`tests/crates/vlie-test-mocks-tests/tests/it/ports.rs` carries paired
-contract tests exercising both the in-memory substitute and the real
-production adapter against the same trait contract. Automated checks in
+`ProcessRequest` describes inherited environment removals as well as
+additional variables. `ProcessRunner` supports optional piped input; the
+native adapter captures both output streams and preserves a failing
+child's stderr when it closes its input early. Git source scopes and
+workspace dirty checks invoke Git through this port. The project-model
+`git_read_request` function binds both callers to the discovered
+worktree and removes inherited repository selectors. The paired process
+contract exercises empty and binary input, both output streams,
+inherited environment removal and override, and a failing child that
+returns before consuming its input. The probe is an executable in the
+companion test crate that reports its exit status through `ExitCode`.
+
+Paired contract tests in
+`tests/crates/vlie-test-mocks-tests/tests/it/ports.rs` and owner
+companion test crates exercise substitutes and production adapters
+against the same trait contract. Automated checks in
 `tests/crates/vlie-testsuite/tests/it/port_boundaries.rs` fail whenever
 a core crate links an outside-system adapter (`ureq`, `vlie-config`,
 `vlie-store` in `vlie-analysis*`, `gix-index` in `vlie-workspace`,
@@ -604,8 +620,9 @@ and the issue's test inventory.
 | `vlie-vfs-tests`                                 | Public virtual filesystem, editor overlays, change pipeline, and watcher tests.                                       |
 | `vlie-workspace-extensions-tests`                | Public workspace extension, rule, script, and composite host discovery tests.                                         |
 | `vlie-workspace-git-tests`                       | Public Git source scope, worktree attachment, and read-only revision overlay tests.                                   |
-| `vlie-workspace-tests`                           | Public workspace bootstrap, classpath, VFS bridge, writes, and project lifecycle tests.                               |
+| `vlie-workspace-tests`                           | Public workspace bootstrap, classpath, VFS bridge, and project lifecycle tests.                                       |
 | `vlie-xtask-tests`                               | Development dispatcher, CI and nightly contracts, repository workflow checks, and executable substitutes.             |
+| `vlie-workspace-writes-tests`                    | Atomic workspace writes, preflight, recovery, and dirty-path contract tests.                                          |
 | `vlie-xtask-core-tests`                          | Shared filesystem, process, report, workspace and resource coordination contracts.                                    |
 | `vlie-xtask-guide-tests`                         | Verified guide parsing, shell-block execution decisions, and support-page consistency.                                |
 | `vlie-xtask-release-tests`                       | Release packaging, publishing, version and PGO contracts.                                                             |

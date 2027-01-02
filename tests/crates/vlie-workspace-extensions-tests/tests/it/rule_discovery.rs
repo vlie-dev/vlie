@@ -253,3 +253,27 @@ fn curdir_and_plain_rule_dir_entries_deduplicate() {
         "leading CurDir must be normalized out of returned relative path"
     );
 }
+
+#[test]
+fn rule_loading_checks_syntax_and_sandbox_on_owned_source() {
+    use std::sync::Arc;
+    use vlie_workspace_extensions::DiscoveredRuleFile;
+
+    for (source, valid) in [
+        ("RULE = 'ok'\n", true),
+        ("RULE = (\n", false),
+        ("load('outside.star', 'RULE')\n", false),
+    ] {
+        let file = DiscoveredRuleFile {
+            path: PathBuf::from("rule.star"),
+            text: Arc::from(source),
+            content_hash: ContentHash::of(source),
+            origin: RuleOrigin::User,
+        };
+        let loaded = load_rule_file(&file);
+        assert_eq!(loaded.is_ok(), valid, "{source}");
+        if let Ok(loaded) = loaded {
+            assert_eq!(loaded.exported_names(), ["RULE"]);
+        }
+    }
+}

@@ -10,10 +10,9 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use rustc_hash::FxHashSet;
-use vlie_core::{join_path, path_from_bytes};
+use vlie_core::{OsProcessRunner, ProcessRunner, join_path, path_from_bytes};
 use vlie_project_model::{discover_git_dirs, is_workspace_trusted, is_workspace_trusted_in};
 use vlie_vfs::Vfs;
 
@@ -47,6 +46,18 @@ pub fn git_dirty_files_with_trust_dir(
     workspace_root: &Path,
     trust_config_dir: Option<&Path>,
 ) -> io::Result<GitDirtyStatus> {
+    git_dirty_files_with_runner(workspace_root, trust_config_dir, &OsProcessRunner)
+}
+
+/// Query Git using a supplied process adapter after discovering the repo
+/// and verifying workspace trust.
+/// # Errors
+/// Returns the spawn or nonzero-exit error of the Git command.
+pub fn git_dirty_files_with_runner(
+    workspace_root: &Path,
+    trust_config_dir: Option<&Path>,
+    runner: &dyn ProcessRunner,
+) -> io::Result<GitDirtyStatus> {
     let Some(dirs) = discover_git_dirs(workspace_root) else {
         return Ok(GitDirtyStatus::NotVersionControlled);
     };
@@ -61,22 +72,26 @@ pub fn git_dirty_files_with_trust_dir(
         return Ok(GitDirtyStatus::Untrusted);
     }
 
-    let output = Command::new("git")
-        .args(["status", "--porcelain=v1", "-z", "-uall"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .current_dir(&dirs.top)
-        .output()?;
-
-    if !output.status.success() {
+    let worktree_top = &dirs.top;
+    let request = vlie_project_model::repo_group::git_read_request(worktree_top, worktree_top)
+        .arg("status")
+        .arg("--porcelain=v1")
+        .arg("-z")
+        .arg("-uall")
+        .env("GIT_OPTIONAL_LOCKS", "0");
+    let output = runner.output(&request)?;
+    if !output.success {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let status = output.code.map_or_else(
+            || "terminated without an exit code".to_owned(),
+            |code| format!("exit status: {code}"),
+        );
         return Err(io::Error::other(format!(
-            "git status failed ({}): {}",
-            output.status,
+            "git status failed ({status}): {}",
             stderr.trim()
         )));
     }
-
-    let dirty = parse_porcelain_z(&dirs.top, &output.stdout);
+    let dirty = parse_porcelain_z(worktree_top, &output.stdout);
     Ok(GitDirtyStatus::TrustedRepo { dirty })
 }
 

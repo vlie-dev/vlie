@@ -185,3 +185,24 @@ fn working_set_distinguishes_nonempty_unmatched_patterns_from_unrestricted() {
             .includes_module(assignments.module_of(&db, extra).as_deref())
     );
 }
+
+/// Root-local ownership distinguishes unknown and catch-all file IDs even
+/// when neither has a named module.
+#[test]
+fn root_modules_distinguishes_unowned_and_unclaimed_files() {
+    let named = vlie_salsa::FileId::new(1);
+    let unclaimed = vlie_salsa::FileId::new(2);
+    let absent = vlie_salsa::FileId::new(3);
+    let root = vlie_workspace::RootModules::from_map(
+        [(named, Some(":core".into())), (unclaimed, None)]
+            .into_iter()
+            .collect(),
+    );
+    assert_eq!(root.module_of(named), Some(Some(":core")));
+    assert_eq!(root.module_of(unclaimed), Some(None));
+    assert_eq!(root.module_of(absent), None);
+    assert_eq!(
+        vlie_workspace::RootModules::default().module_of(named),
+        None
+    );
+}

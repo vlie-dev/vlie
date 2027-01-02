@@ -30,60 +30,39 @@ fn baseline_reads_regular_utf8_reports_through_vfs() {
 #[test]
 fn baseline_rejects_malformed_records_and_accepts_metadata() {
     let root = tempfile::tempdir().unwrap();
+    let report = root.path().join("baseline.jsonl");
+    let parse = |bytes: &[u8]| {
+        std::fs::write(&report, bytes).unwrap();
+        read_baseline(&report, root.path())
+    };
     for text in [
         "no json",
         "{}",
         r#"{"file":"A.java","code":"E"}"#,
         r#"{"file":3,"code":"E","message":"bad"}"#,
     ] {
-        let error =
-            parse_baseline(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap_err();
+        let error = parse(text.as_bytes()).unwrap_err();
         assert!(error.to_string().contains("line 1"));
         assert!(std::error::Error::source(&error).is_some());
     }
     let metadata = b"{\"file\":\"A.java\",\"text_source\":\"disk\"}\n{\"skipped_extensions\":[],\"message\":\"skipped\"}\n";
-    assert!(
-        parse_baseline(&metadata[..], root.path(), Path::new("baseline.jsonl"))
-            .unwrap()
-            .is_empty()
-    );
-    assert!(
-        parse_baseline(&b""[..], root.path(), Path::new("baseline.jsonl"))
-            .unwrap()
-            .is_empty()
-    );
+    assert!(parse(&metadata[..]).unwrap().is_empty());
+    assert!(parse(&b""[..]).unwrap().is_empty());
 
     // Empty file or code key is rejected.
     for empty_key in [
         r#"{"file":"","code":"E","message":"bad"}"#,
         r#"{"file":"A.java","code":"","message":"bad"}"#,
     ] {
-        let err = parse_baseline(
-            empty_key.as_bytes(),
-            root.path(),
-            Path::new("baseline.jsonl"),
-        )
-        .unwrap_err();
+        let err = parse(empty_key.as_bytes()).unwrap_err();
         assert!(matches!(err.source, BaselineCause::EmptyKey), "{err:?}");
     }
 
     // Partial metadata with extra fields is rejected, while diagnostic with
     // text_source is accepted.
     let partial_meta = r#"{"file":"A.java","text_source":"disk","extra":1}"#;
-    assert!(
-        parse_baseline(
-            partial_meta.as_bytes(),
-            root.path(),
-            Path::new("baseline.jsonl")
-        )
-        .is_err()
-    );
+    assert!(parse(partial_meta.as_bytes()).is_err());
     let diag_with_source = r#"{"file":"A.java","code":"E","message":"bad","text_source":"disk"}"#;
-    let mut parsed = parse_baseline(
-        diag_with_source.as_bytes(),
-        root.path(),
-        Path::new("baseline.jsonl"),
-    )
-    .unwrap();
+    let mut parsed = parse(diag_with_source.as_bytes()).unwrap();
     assert!(parsed.suppress(Path::new("A.java"), "E", "bad"));
 }

@@ -18,7 +18,7 @@ revised: 2026-12-31
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
-  crates/workspace/vlie-vfs/src/validate.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
@@ -36,7 +36,9 @@ leave the VFS unchanged.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
+- tests: [tests/crates/vlie-core-tests/tests/file_identity.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_identity_namespace_contract.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 Every byte of an interned source file MUST appear in exactly one VFS
@@ -48,7 +50,9 @@ entry.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
+- tests:
+  [tests/crates/vlie-vfs-tests/tests/it/public_api/canonical_path.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 Two paths that canonicalize to the same file, including two symlinks to
@@ -61,8 +65,9 @@ one file, MUST map to one `FileId`.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
-  crates/workspace/vlie-vfs/src/channel.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/channel.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/pipeline.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_channel_contract.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
 
 The change pipeline MUST apply editor overlay events immediately,
@@ -76,13 +81,13 @@ without debouncing.
 - verification: behavioural
 - tests:
   [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
-  crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
-  crates/workspace/vlie-vfs/src/reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_source_walk.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
@@ -99,8 +104,8 @@ MUST match complete path components.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/exclusion.rs,
-  crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
 
 The VFS MUST NOT intern a file excluded by `.gitignore`, `.vlieignore`,
@@ -112,8 +117,8 @@ or a configured exclusion glob.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/workspace/vlie-vfs/src/encoding.rs,
-  tests/crates/vlie-vfs-tests/tests/it/public_api/encoding.rs,
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/encoding.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_encoding_contract.rs,
   tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_1_maps_every_byte.java,
   tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_3_unmapped_byte.java,
   tests/diagnostics/java/00-lexical/IllegalCharForEncoding_shift_jis_invalid_lead_trail.java,
@@ -130,6 +135,7 @@ replacement characters, the VFS MUST emit a diagnostic.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/encoding.rs]
 
 The VFS MUST skip a file whose first 8 KiB contain a NUL byte.
 
@@ -139,6 +145,7 @@ The VFS MUST skip a file whose first 8 KiB contain a NUL byte.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/encoding.rs]
 
 The VFS MUST strip a UTF-8 byte order mark before the content reaches
 the lexer.
@@ -149,8 +156,8 @@ the lexer.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-vfs/src/validate.rs,
-  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs]
@@ -165,9 +172,9 @@ application of a staged batch MUST use its staged reads.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-vfs/src/scanner.rs,
-  tests/crates/vlie-vfs-tests/tests/it/public_api/scanner.rs,
-  crates/workspace/vlie-vfs/src/watcher.rs,
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/scanner.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_scanner_contract.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_watcher_event_contract.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
@@ -181,7 +188,7 @@ including when the client lacks watched-file support.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
+- tests: [tests/crates/vlie-workspace-tests/tests/it/changes.rs]
 
 Applying validated changes MUST update the existing `Workspace` input's
 file list in place rather than create a new `Workspace` input.
@@ -253,16 +260,18 @@ CI MUST fail.
 - status: approved
 - revised: 2026-12-31
 - verification: behavioural
-- tests: [tests/crates/vlie-core-tests/tests/snapshot_namespace.rs,
-  crates/workspace/vlie-vfs/src/vfs/identity.rs,
+- tests: [tests/crates/vlie-core-tests/tests/file_identity.rs,
+  tests/crates/vlie-core-tests/tests/snapshot_namespace.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/canonical_path.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-vfs-tests/tests/it/vfs.rs,
-  crates/workspace/vlie-workspace-git/src/attach/fast.rs,
-  crates/workspace/vlie-workspace-git/src/attach/prepare.rs,
-  crates/workspace/vlie-workspace-git/src/attach/snapshot.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_identity_namespace_contract.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/sibling_fast_attach_identity.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/sibling_snapshot_publication_limits.rs,
+  tests/crates/vlie-workspace-git-tests/tests/it/sibling_snapshot_recovery.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/apply.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/placement.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_layout_claims.rs,
   tests/crates/vlie-workspace-git-tests/tests/it/snapshot_identity.rs]
 
 The VFS MUST give each file a stable `FileId` identity.
@@ -274,7 +283,7 @@ The VFS MUST give each file a stable `FileId` identity.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
-  crates/workspace/vlie-vfs/src/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs]
 
 Each source root MUST carry its own encoding and line-ending setting.
@@ -286,6 +295,7 @@ Each source root MUST carry its own encoding and line-ending setting.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/pipeline.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_rescans.rs]
 
@@ -297,9 +307,10 @@ The VFS change pipeline MUST NOT block an editor-originated change.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/workspace/vlie-vfs/src/debouncer.rs,
-  tests/crates/vlie-vfs-tests/tests/it/public_api/debouncer.rs,
-  crates/workspace/vlie-vfs/src/channel.rs,
+- tests: [tests/crates/vlie-vfs-tests/tests/it/public_api/debouncer.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/pipeline.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_batcher_contract.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_channel_contract.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/channel.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-vfs-tests/tests/it/change_pipeline.rs]
@@ -320,8 +331,8 @@ checkout cause no redundant work.
   tests/crates/vlie-runtime-tests/tests/it/publication.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-lsp-tests/tests/it/lifecycle.rs,
-  crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-vfs-tests/tests/confined_reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/pipeline_ordering.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
@@ -419,9 +430,10 @@ without the daemon, including while it waits for standard input.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [tests/crates/vlied-tests/tests/it/watch_session_engine.rs,
-  crates/workspace/vlie-vfs/src/validate.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_disk_stage_admission.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_source_walk.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_changes.rs,
   tests/crates/vlie-tests/tests/it/smoke.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_disk_membership.rs]
@@ -441,8 +453,8 @@ deleted ones.
   [tests/crates/vlie-lsp-tests/tests/it/session_workspace_changes.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
-  crates/workspace/vlie-vfs/src/reader.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs,
   tests/crates/vlie-lsp-tests/tests/it/session_replay.rs]
 
 Whenever the VFS reads a Java source file from disk, for the workspace
@@ -466,11 +478,13 @@ given, and nothing else.
 - verification: behavioural
 - elaborates: [REQ-1091]
 - tests: [tests/crates/vlie-core-tests/tests/undecodable.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/encoding.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_detected_versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/versions.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_copy_identity.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/dedup.rs,
-  crates/workspace/vlie-vfs/src/reader.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs,
+  tests/crates/vlie-vfs-tests/tests/it/vfs_encoding_contract.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs]
 
 The VFS MUST record, for a file it decodes from disk, the encoding's
@@ -489,7 +503,7 @@ finds them.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: [REQ-8254]
-- tests: [crates/workspace/vlie-vfs/src/reader.rs,
+- tests: [tests/crates/vlie-vfs-tests/tests/it/vfs_reader_limits.rs,
   tests/crates/vlie-vfs-tests/tests/it/public_api/reader.rs]
 
 The VFS MUST decode a Kotlin source file as UTF-8, whatever javac
@@ -506,6 +520,8 @@ module's `-encoding` decides only how its Java files read.
 - verification: behavioural
 - elaborates: [REQ-8269]
 - tests: [tests/crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/overlay.rs,
+  tests/crates/vlie-vfs-tests/tests/it/public_api/validation.rs,
   tests/crates/vlie-core-tests/tests/undecodable.rs,
   tests/crates/vlie-parser-tests/tests/it/edit_durability.rs,
   tests/crates/vlie-lsp-tests/tests/it/wire/document_tests.rs]

@@ -29,8 +29,6 @@ fn a_changed_class_directory_service_descriptor_invalidates_bootstrap() {
 #[test]
 fn an_unreadable_processor_subdirectory_omits_the_entry_until_it_is_readable() {
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::Arc;
-
     struct RestoreMode(PathBuf);
     impl Drop for RestoreMode {
         fn drop(&mut self) {
@@ -48,25 +46,23 @@ fn an_unreadable_processor_subdirectory_omits_the_entry_until_it_is_readable() {
     let mode = RestoreMode(unreadable.clone());
     std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
 
-    let javac = Arc::new(vlie_salsa::JavacOptions {
-        processor_path: Some(vec![directory.clone()]),
-        ..Default::default()
-    });
-    let archives = vlie_workspace::bootstrap::processor_archives([&javac]);
-    // Neither reader gives part of a tree a content identity.
-    assert!(archives.is_empty());
-    assert!(vlie_sync_core::compute_jar_hash(&directory).is_err());
-
+    let root = temp.path();
+    let mut module = super::workspace_bootstrap_fixture::java_module("app", None, None);
+    std::fs::create_dir_all(root.join("app/src/main/java")).unwrap();
+    std::fs::write(root.join("app/src/main/java/A.java"), "class A {}").unwrap();
+    module.compiler.as_mut().unwrap().java_compiler_args = vec![
+        "-processorpath".into(),
+        directory.to_string_lossy().into_owned(),
+    ];
+    let model = super::workspace_bootstrap_fixture::project(vec![module]);
+    vlie_sync_core::write_project_config(root, &model).unwrap();
     let mut db = vlie_salsa::VlieDatabase::new();
-    let options = vlie_salsa::CompilerOptions::builder(
-        Default::default(),
-        Default::default(),
-        javac,
-        Default::default(),
-        archives,
-    )
-    .new(&db);
-    db.set_compiler_options(options);
+    let mut vfs = vlie_vfs::Vfs::new();
+    vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, root);
+    // Neither reader gives part of a tree a content identity.
+    let options = db.compiler_options().unwrap();
+    assert!(options.processor_archives(&db).is_empty());
+    assert!(vlie_sync_core::compute_jar_hash(&directory).is_err());
     let stamps = ArchiveStamp::of(&db, &[], Default::default());
     let stamp = stamps.iter().find(|stamp| stamp.path == directory).unwrap();
     assert!(stamp.is_current());

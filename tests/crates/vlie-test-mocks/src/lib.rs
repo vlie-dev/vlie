@@ -58,6 +58,13 @@ pub mod inference;
 #[cfg(feature = "inference")]
 pub use inference::InferenceWalk;
 
+/// In-memory VFS disk staging observations.
+#[cfg(feature = "vfs")]
+pub mod vfs;
+
+#[cfg(feature = "workspace-writes")]
+pub mod writes;
+
 /// In-memory [`TextLoader`] substitute that serves a pre-seeded file text and
 /// counts how many times it was loaded.
 #[derive(Default)]
@@ -250,7 +257,16 @@ impl StampSource for UnreliableStampSource {
 #[derive(Default)]
 pub struct MockProcessRunner {
     responses: Mutex<FxHashMap<PathBuf, io::Result<ProcessOutput>>>,
+    exact: Mutex<FxHashMap<(PathBuf, Vec<std::ffi::OsString>), ProcessOutput>>,
+    exact_inputs: Mutex<Vec<ScriptedProcessInput>>,
     requests: Mutex<Vec<ProcessRequest>>,
+    inputs: Mutex<Vec<Vec<u8>>>,
+}
+
+struct ScriptedProcessInput {
+    request: ProcessRequest,
+    input: Vec<u8>,
+    output: ProcessOutput,
 }
 
 impl MockProcessRunner {
@@ -271,6 +287,36 @@ impl MockProcessRunner {
             .insert(program.into(), Err(io::Error::new(kind, message)));
     }
 
+    /// Script an output for one executable and argument list. A specific
+    /// response takes precedence over the executable-wide default.
+    pub fn script_args(
+        &self,
+        program: impl Into<PathBuf>,
+        args: Vec<std::ffi::OsString>,
+        output: ProcessOutput,
+    ) {
+        self.exact.lock().insert((program.into(), args), output);
+    }
+
+    /// Script a piped invocation for the complete request and input bytes.
+    /// For the scripted executable and argument list, require the remaining
+    /// request fields and input to match. Other invocations retain their
+    /// executable-wide or argument-only responses.
+    pub fn script_input(&self, request: ProcessRequest, input: Vec<u8>, output: ProcessOutput) {
+        let mut scripts = self.exact_inputs.lock();
+        scripts.retain(|script| script.request != request || script.input != input);
+        scripts.push(ScriptedProcessInput {
+            request,
+            input,
+            output,
+        });
+    }
+
+    /// Returns piped inputs, in invocation order.
+    pub fn recorded_inputs(&self) -> Vec<Vec<u8>> {
+        self.inputs.lock().clone()
+    }
+
     /// Returns all requests recorded so far in invocation order.
     pub fn recorded_requests(&self) -> Vec<ProcessRequest> {
         self.requests.lock().clone()
@@ -280,6 +326,13 @@ impl MockProcessRunner {
 impl ProcessRunner for MockProcessRunner {
     fn output(&self, request: &ProcessRequest) -> io::Result<ProcessOutput> {
         self.requests.lock().push(request.clone());
+        if let Some(output) = self
+            .exact
+            .lock()
+            .get(&(request.program.clone(), request.args.clone()))
+        {
+            return Ok(output.clone());
+        }
         let responses = self.responses.lock();
         match responses.get(&request.program) {
             Some(Ok(out)) => Ok(out.clone()),
@@ -292,6 +345,33 @@ impl ProcessRunner for MockProcessRunner {
                 ),
             )),
         }
+    }
+
+    fn output_with_input(
+        &self,
+        request: &ProcessRequest,
+        input: &[u8],
+    ) -> io::Result<ProcessOutput> {
+        self.inputs.lock().push(input.to_vec());
+        let scripts = self.exact_inputs.lock();
+        if let Some(script) = scripts
+            .iter()
+            .find(|script| &script.request == request && script.input.as_slice() == input)
+        {
+            self.requests.lock().push(request.clone());
+            return Ok(script.output.clone());
+        }
+        if scripts.iter().any(|script| {
+            script.request.program == request.program && script.request.args == request.args
+        }) {
+            self.requests.lock().push(request.clone());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "no mock piped response matches the request and input",
+            ));
+        }
+        drop(scripts);
+        self.output(request)
     }
 }
 

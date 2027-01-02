@@ -20,6 +20,11 @@
 //! | Relative path joins preserve native symlink parent traversal outside Windows verbatim roots. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/paths.rs::join_path_preserves_native_join_for_ordinary_paths` |
 //! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `tests/crates/vlie-core-tests/tests/spelling.rs::picks_the_fewest_edits_and_the_first_of_equals` |
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `tests/crates/vlie-core-tests/tests/versions.rs::primitive_patterns_preview_window` |
+//! | Piped process input, captured streams, failing exits and inherited environment overrides and removals agree across native and scripted adapters. | a port contract or isolated crate boundary using `vlie-test-mocks` | — | `tests/crates/vlie-test-mocks-tests/tests/it/ports.rs::piped_process_contract_holds_for_mock_and_os_adapter` |
+//! | Sparse file identity storage retains one physical value per source and every view resolves to that value. | a pure data structure or algorithm | REQ-1086 | `tests/file_identity.rs::sparse_file_table_has_four_physical_slots_and_views_share_the_primary_slot` |
+//! | File tables cloned for temporary revisions share identity allocation but retain independent physical values. | a pure data structure or algorithm | REQ-8253 | `tests/file_identity.rs::file_table_clones_share_allocation_but_keep_their_own_physical_values` |
+//! | Live allocation issues the maximum identity once and refuses allocation at the reserved boundary. | an error path that no source file can reach | REQ-8253 | `tests/file_identity.rs::allocator_issues_max_once_and_panics_at_reserved_boundary` |
+//! | A new live allocator refuses a reserved starting identity. | an error path that no source file can reach | REQ-8253 | `tests/file_identity.rs::allocator_rejects_reserved_initial_id` |
 //! | A runtime image hashes all its bytes despite a ZIP-like footer. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::runtime_image_hash_includes_bytes_before_a_zip_like_tail` |
 //! | ZIP64 locator archives hash as whole files even with small legacy fields. | pure data structure or algorithm | REQ-3108 | `tests/crates/vlie-core-tests/tests/file_identity.rs::zip64_locator_requires_a_whole_file_hash_even_with_small_legacy_fields` |
 //! | Valid dense and bounded sparse snapshot namespaces pass validation. | a pure data structure or algorithm | REQ-8253 | `tests/crates/vlie-core-tests/tests/snapshot_namespace.rs::valid_dense_and_sparse_snapshot_namespaces_succeed` |
@@ -61,8 +66,8 @@ pub mod user_config_path;
 mod version;
 
 pub use file_id::{
-    ContentHash, FileId, FileStamp, SERVICE_DESCRIPTOR_PREFIX, SnapshotIdentityError,
-    SnapshotIdentityNamespace, classpath_service_name,
+    ContentHash, FileId, FileIdAllocator, FileStamp, FileTable, SERVICE_DESCRIPTOR_PREFIX,
+    SnapshotIdentityError, SnapshotIdentityNamespace, classpath_service_name,
 };
 pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
 pub use import_order::{AliasImports, StaticImports};

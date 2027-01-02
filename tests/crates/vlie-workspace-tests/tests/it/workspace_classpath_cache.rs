@@ -7,10 +7,7 @@ use std::sync::Arc;
 use vlie_salsa::{JarEntry, VlieDatabase};
 use vlie_vfs::Vfs;
 use vlie_workspace::{
-    bootstrap::{
-        archives::compute_file_hash, classpath::*, model::resolve_synced_modules,
-        platform::platform_view, *,
-    },
+    bootstrap::{platform::platform_view, *},
     bootstrap_workspace,
 };
 
@@ -26,7 +23,7 @@ fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {
     let cache_lease = vlie_library_index::open_stub_cache_at(&shared_cache_dir).unwrap();
     let apply = |bytes: &[u8]| {
         std::fs::write(&jar, bytes).unwrap();
-        let hash = compute_file_hash(&jar);
+        let hash = vlie_sync_core::compute_jar_hash(&jar).unwrap();
         let mut db = VlieDatabase::new();
         let warnings = apply_classpath(
             &mut db,
@@ -101,7 +98,7 @@ fn classpath_scan_transfers_library_lease_across_snapshot_rebuild_and_drop() {
     let shared_cache_dir = root.path().join("isolated-stubs");
     let jar = root.path().join("lib.jar");
     std::fs::write(&jar, b"jar-bytes").unwrap();
-    let hash = compute_file_hash(&jar);
+    let hash = vlie_sync_core::compute_jar_hash(&jar).unwrap();
 
     let lease = vlie_library_index::open_stub_cache_at(&shared_cache_dir).unwrap();
     let weak = std::sync::Arc::downgrade(lease.store());
@@ -249,7 +246,9 @@ fn an_unreadable_toolchain_image_falls_back_to_the_detected_jdk() {
         assert!(warning.reason.contains(reason), "{warning}");
         assert!(warning.to_string().contains("vlie sync --resync"));
 
-        let modules = resolve_synced_modules(tmp.path()).expect("the synced module");
+        let resolved = resolve_modules(tmp.path());
+        assert_eq!(resolved.synced_root_count, 1);
+        let modules = &resolved.modules;
         assert_eq!(
             modules[0].compilations["main"].platform,
             Some(vlie_salsa::PlatformArchive {
@@ -662,9 +661,13 @@ fn a_resolved_archive_replaced_before_authorized_open_is_unreadable() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("dependency.jar");
     std::fs::write(&path, "archive").unwrap();
-    assert!(vlie_sync_core::compute_jar_hash(&path).is_ok());
+    let dependency = vlie_sync_core::ResolvedJar {
+        path: path.clone(),
+        hash: vlie_sync_core::compute_jar_hash(&path).unwrap(),
+        source_path: None,
+    };
     std::fs::remove_file(&path).unwrap();
-    let error = open_resolved_archive(&path).unwrap_err();
+    let error = dependency.open().unwrap_err();
     let vlie_sync_core::UnresolvedArchive::Unreadable {
         path: reported,
         reason,
@@ -681,12 +684,136 @@ fn a_resolved_archive_replaced_before_authorized_open_is_unreadable() {
 
         let classes = directory.path().join("classes");
         std::fs::create_dir(&classes).unwrap();
+        let dependency = vlie_sync_core::ResolvedJar {
+            path: classes.clone(),
+            hash: vlie_sync_core::compute_jar_hash(&classes).unwrap(),
+            source_path: None,
+        };
         std::fs::set_permissions(&classes, std::fs::Permissions::from_mode(0o111)).unwrap();
-        let opened = open_resolved_archive(&classes);
+        let opened = dependency.open();
         std::fs::set_permissions(&classes, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(
             matches!(opened, Ok(None)),
             "class directory classification needs search permission"
         );
     }
+}
+
+/// Java and Kotlin compilation checks report each unreadable toolchain
+/// home once, in first encounter order across workspace roots.
+#[test]
+fn scan_classpath_deduplicates_unreadable_toolchains_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let temp_root = tmp.path().canonicalize().unwrap();
+    let root_a = temp_root.join("project-a");
+    let root_b = temp_root.join("project-b");
+    for root in [&root_a, &root_b] {
+        std::fs::create_dir_all(root.join("source")).unwrap();
+    }
+    let homes: Vec<_> = (0..3).map(|i| temp_root.join(format!("jdk-{i}"))).collect();
+    for home in &homes {
+        std::fs::create_dir(home).unwrap();
+        std::fs::write(home.join("release"), "JAVA_VERSION=\"99\"\n").unwrap();
+    }
+    let config = |order: &[usize]| {
+        let compilations: Vec<_> = order
+            .iter()
+            .enumerate()
+            .map(|(i, home)| {
+                serde_json::json!({"name": format!("comp-{i}"),
+                "source_roots": ["source"], "scopes": ["compile"],
+                "java_source": 11, "java_home": homes[*home],
+                "kotlin_compiler_args": []})
+            })
+            .collect();
+        serde_json::from_value::<vlie_project_model::ProjectConfig>(serde_json::json!({
+            "version": 3, "modules": [{"id": ":app", "path": ".", "source_roots": [
+                {"path": "source", "kind": "source", "language": "java"}
+            ], "compilations": compilations}]
+        }))
+        .unwrap()
+    };
+    vlie_sync_core::write_project_config(&root_a, &config(&[0, 1, 0])).unwrap();
+    vlie_sync_core::write_project_config(&root_b, &config(&[1, 2, 0])).unwrap();
+    let scan = scan_classpath(&[root_a, root_b]);
+    let warnings: Vec<_> = scan
+        .warnings()
+        .iter()
+        .filter_map(|warning| match warning {
+            ClasspathWarning::UnreadableToolchain(warning) => Some(warning),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        warnings
+            .iter()
+            .map(|warning| &warning.home)
+            .collect::<Vec<_>>(),
+        homes.iter().collect::<Vec<_>>()
+    );
+    assert!(
+        warnings
+            .iter()
+            .all(|warning| warning.reason.contains("lib/modules"))
+    );
+}
+
+/// Each classpath scan consumes one complete model even when another
+/// thread atomically replaces the published model during scanning.
+#[test]
+fn scan_classpath_consumes_a_complete_model_during_replacement() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let deps = |prefix| ["one", "two"].map(|suffix| root.join(format!("{prefix}-{suffix}.jar")));
+    let old_paths = deps("old");
+    let new_paths = deps("new");
+    let model = |paths: &[PathBuf]| {
+        let mut module = module_with_roots("app", &[], &[]);
+        module.dependencies = paths
+            .iter()
+            .map(|path| vlie_project_model::DependencyConfig {
+                id: path.to_string_lossy().into_owned(),
+                group: "g".into(),
+                artifact: "a".into(),
+                version: "1".into(),
+                classifier: None,
+                path: path.to_string_lossy().into_owned(),
+                source_path: None,
+                scope: "compile".into(),
+                direct: true,
+            })
+            .collect();
+        project(vec![module])
+    };
+    let old_model = model(&old_paths);
+    let new_model = model(&new_paths);
+    vlie_sync_core::write_project_config(&root, &old_model).unwrap();
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            start.wait();
+            for i in 0..32 {
+                let selected = if i % 2 == 0 { &new_model } else { &old_model };
+                vlie_sync_core::write_project_config(&root, selected).unwrap();
+            }
+        });
+        start.wait();
+        for _ in 0..3 {
+            let scan = scan_classpath(std::slice::from_ref(&root));
+            let observed: Vec<_> = scan
+                .into_warnings()
+                .into_iter()
+                .filter_map(|warning| match warning {
+                    ClasspathWarning::UnresolvedArchive(
+                        vlie_sync_core::UnresolvedArchive::NotFound { path },
+                    ) => Some(path),
+                    _ => None,
+                })
+                .collect();
+            assert!(
+                observed == old_paths || observed == new_paths,
+                "mixed classpath model: {observed:?}"
+            );
+        }
+    });
 }

@@ -10,10 +10,7 @@ use vlie_salsa::VlieDatabase;
 use std::path::Path;
 use vlie_vfs::Vfs;
 use vlie_workspace::{
-    bootstrap::{
-        ModuleRoots, apply_classpath, model::resolve_synced_modules, resolve_modules,
-        scan_classpath,
-    },
+    bootstrap::{ModuleRoots, apply_classpath, resolve_modules, scan_classpath},
     bootstrap_workspace,
 };
 
@@ -56,7 +53,6 @@ fn a_malformed_model_falls_back_to_convention_detection() {
         r#"{"version": 2, "modules": [{"id": ":app", "sou"#,
     )
     .unwrap();
-    assert!(resolve_synced_modules(&root).is_none());
     let resolved = resolve_modules(&root);
     assert_eq!(resolved.synced_root_count, 0);
     assert!(
@@ -92,10 +88,12 @@ fn a_model_from_a_newer_schema_loads_its_modules() {
                                "a_later_root_field": 1}]}]}"#,
     )
     .unwrap();
-    let modules = resolve_synced_modules(&root).expect("the newer model's modules");
+    let resolved = resolve_modules(&root);
+    let modules = &resolved.modules[..resolved.synced_root_count];
+    assert_eq!(modules.len(), 1);
     assert_eq!(modules[0].id.as_deref(), Some(":app"));
-    assert_eq!(root_paths(&modules, &root), ["src/main/java"]);
-    let warning = resolve_modules(&root)
+    assert_eq!(root_paths(modules, &root), ["src/main/java"]);
+    let warning = resolved
         .model_warning
         .expect("the load warns of the newer schema");
     assert!(warning.contains("schema version 99"), "{warning}");
@@ -119,7 +117,7 @@ fn a_load_of_a_synced_project_runs_no_build_tool() {
     let mut db = VlieDatabase::default();
     let mut vfs = Vfs::new();
     assert!(
-        resolve_synced_modules(&root).is_some(),
+        resolve_modules(&root).synced_root_count > 0,
         "the synced model loads"
     );
     let report = bootstrap_workspace(&mut db, &mut vfs, &root);
@@ -129,4 +127,64 @@ fn a_load_of_a_synced_project_runs_no_build_tool() {
         !root.join("ran").exists(),
         "the load ran the build's wrapper"
     );
+}
+
+/// The discovery owns model metadata through a later read, even when a
+/// new model is published between discovery and the read.
+#[test]
+fn discovery_keeps_its_model_when_the_file_is_replaced() {
+    let tmp = project();
+    let root = tmp.path().canonicalize().unwrap();
+    let path = root.join("src/main/java/A.java");
+    let source = root.join(".vlie/project.json");
+    let write_model = |module: &str| {
+        std::fs::write(
+            &source,
+            serde_json::json!({"version": 2, "modules": [{
+                "id": module, "path": ".", "source_roots": [{
+                    "path": "src/main/java", "kind": "source", "language": "java"
+                }]
+            }]})
+            .to_string(),
+        )
+        .unwrap();
+    };
+    write_model(":old");
+    let reader = Vfs::new().disk_reader();
+    let discovered = vlie_workspace::discover_workspace(&root, &reader);
+    write_model(":new");
+    let scanned = discovered.read(&reader, || {});
+    assert_eq!(
+        scanned
+            .layout
+            .module_at(&path, vlie_vfs::FileLanguage::Java),
+        Some(Some(":old"))
+    );
+    let fresh = vlie_workspace::scan_workspace(&root, &reader);
+    assert_eq!(
+        fresh.layout.module_at(&path, vlie_vfs::FileLanguage::Java),
+        Some(Some(":new"))
+    );
+    assert_ne!(scanned.model_fingerprint(), fresh.model_fingerprint());
+}
+
+/// A model that has no modules still walks convention roots and the
+/// catch-all without inventing a build module.
+#[test]
+fn empty_model_keeps_recognized_convention_sources() {
+    let tmp = project();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{"version":2,"modules":[]}"#,
+    )
+    .unwrap();
+    let scan = vlie_workspace::scan_workspace(&root, &Vfs::new().disk_reader());
+    assert!(scan.model_warning.is_none());
+    assert!(
+        scan.discovered
+            .iter()
+            .any(|(path, _, _)| path.ends_with("A.java"))
+    );
+    assert_eq!(resolve_modules(&root).synced_root_count, 0);
 }

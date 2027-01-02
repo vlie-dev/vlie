@@ -11,9 +11,13 @@ use std::time::SystemTime;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+mod allocator;
 mod namespace;
+mod table;
 
+pub use allocator::FileIdAllocator;
 pub use namespace::{SnapshotIdentityError, SnapshotIdentityNamespace};
+pub use table::FileTable;
 
 /// Opaque file identifier, stable for the VFS session (REQ-8253).
 /// A validated snapshot can supply preferred IDs for a new session.

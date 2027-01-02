@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Validate compilation references before any path or graph is used.
+//! Validate compilation references and traverse source-set refinement graphs.
 
 use std::path::Path;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_core::TargetPlatform;
 
 use crate::model::{
     ClasspathItem, CompilationConfig, DependencyConfig, ModuleConfig, ProjectConfig,
@@ -160,6 +161,47 @@ fn unknown_compilation(
         }
         _ => None,
     })
+}
+
+/// The platform compilations of `compilations` that compile `compilation`,
+/// as the Kotlin Gradle plugin's platform compilations do: the default
+/// source sets of target compilations
+/// ([`CompilationConfig::kmp_default_source_set`]) whose target isn't
+/// common and whose `kmp_depends_on` closure holds it. The plugin links
+/// every source set of a compilation, such as `androidMain` beside
+/// `androidDebug`, to `commonMain` directly, so a source set no other one
+/// refines is not therefore a compilation of its own.
+pub fn depending_platforms<'a>(
+    compilations: &'a [CompilationConfig],
+    compilation: &CompilationConfig,
+) -> Vec<&'a CompilationConfig> {
+    let by_name: FxHashMap<&str, &CompilationConfig> =
+        compilations.iter().map(|c| (c.name.as_str(), c)).collect();
+    compilations
+        .iter()
+        .filter(|c| {
+            c.kmp_default_source_set
+                && c.target_platform != TargetPlatform::Common
+                && c.name != compilation.name
+        })
+        .filter(|c| {
+            // The project model rejects a refinement cycle; the visited set
+            // bounds the walk all the same.
+            let mut visited: FxHashSet<&str> = FxHashSet::default();
+            let mut stack: Vec<&str> = c.kmp_depends_on.iter().map(String::as_str).collect();
+            while let Some(name) = stack.pop() {
+                if name == compilation.name {
+                    return true;
+                }
+                if visited.insert(name)
+                    && let Some(parent) = by_name.get(name)
+                {
+                    stack.extend(parent.kmp_depends_on.iter().map(String::as_str));
+                }
+            }
+            false
+        })
+        .collect()
 }
 
 /// A name on a cycle of `edges`, each a name and the names it leads to. A

@@ -47,7 +47,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied_edit_commands::transaction`), and `vlied_edit_commands::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write_with_trial` and `SemanticGate::check_delta_with_trial`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied_script_commands::script::transaction`, `vlie_lsp::session`).                                                                                                                                        |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp_session::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace_writes::write`), host-layer conversion and unified-diff preview (`vlied_edit_commands::transaction`), and `vlied_edit_commands::refactor` (`vlie refactor`) serve rename, `quickfix` code actions, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate (`SemanticGate::validate_for_write_with_trial` and `SemanticGate::check_delta_with_trial`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn, and coordinates split editor/disk staging commits (`vlied_script_commands::script::transaction`, `vlie_lsp::session`).                                                                                                                                 |
 | Owning crates  | `crates/ide/vlie-ide-edit/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/ide/vlie-ide-edit/src/transaction/file_edits.rs` (`FileEdits`), `crates/ide/vlie-ide-edit/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/app/vlie-lsp-session/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/ext/vlie-script-execution/src/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/workspace/vlie-workspace-writes/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/app/vlied-edit-commands/src/transaction.rs` (`write_batch`, `to_write_batch_with_reader`, `render_unified_diff`), `crates/app/vlied-edit-commands/src/editor_session.rs` (the unsaved-buffer query), `crates/app/vlied-edit-commands/src/refactor.rs` (`vlie refactor` preview and `--apply`), `crates/app/vlied-script-commands/src/script/transaction/editor.rs` (split commits), `crates/app/vlie-lsp-session/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
@@ -58,7 +58,7 @@ service operation (rename, `quickfix` code actions, source actions, file
 moves, and completion auto-imports) and script edit set, its syntax-only
 validation contract, the `admit` check a writer on disk passes, its
 conversion to LSP `WorkspaceEdit`, the shared atomic disk writer
-(`vlie_workspace::write`) with backup/restore recovery, and the
+(`vlie_workspace_writes::write`) with backup/restore recovery, and the
 host-layer conversion and unified-diff preview
 (`vlied_edit_commands::transaction`), and split editor/disk commits
 (`vlied_script_commands::script::transaction`, `vlie_lsp::session`).
@@ -560,9 +560,9 @@ other edit is a plain `TextEdit`.
 
 ### Atomic disk writer (`crates/workspace/vlie-workspace-writes/src/write.rs`)
 
-`vlie_workspace::write` provides the shared atomic disk writer API.
-Because `vlie-workspace` does not depend on the IDE owner crates, the
-writer accepts owned filesystem operations in a `WriteBatch`:
+`vlie_workspace_writes::write` provides the shared atomic disk writer
+API. Because the writer does not depend on the IDE owner crates, it
+accepts owned filesystem operations in a `WriteBatch`:
 
 - `replacements: Vec<FileReplacement>` —
   `(path, expected_hash, new_text, encoding)` for existing files;
@@ -684,8 +684,8 @@ guarded by the same version and text checks. A disk cleanup failure
 after successful writes retains `committed`.
 
 Dirty status is queried through
-`vlie_workspace::write::git_dirty_files_with_trust_dir`, which checks
-`vlie_sync_dispatch::discover_git_dirs` and
+`vlie_workspace_writes::write::git_dirty_files_with_trust_dir`, which
+checks `vlie_sync_dispatch::discover_git_dirs` and
 `vlie_sync_dispatch::is_workspace_trusted`:
 
 - outside a Git repository, returns
@@ -694,20 +694,35 @@ Dirty status is queried through
 - in an untrusted Git repository, `git` is not invoked and the writer
   refuses (`WriteError::UntrustedWorkspace`);
 - in a trusted Git repository, runs `git status --porcelain=v1 -z -uall`
-  with `GIT_OPTIONAL_LOCKS=0` and refuses if any touched path is dirty
-  (`WriteError::DirtyFiles`).
+  through the `ProcessRunner` port with `GIT_OPTIONAL_LOCKS=0`, bound to
+  the discovered worktree with inherited repository selectors removed,
+  and refuses if any touched path is dirty (`WriteError::DirtyFiles`).
 
 #### Four-step write protocol
 
 1. **Durable backup and manifest**: creates `.vlie/transactions/` (with
    a synced `.gitignore` containing `*`; the VFS also excludes `.vlie/`)
-   and `.vlie/transactions/<run>/`, copies every file to be replaced,
+   and `.vlie/transactions/<run>/`. Run initialization validates the ID
+   as a single normal path component distinct from `.lock` and
+   `.gitignore` (case-insensitive) before creating directories. Run IDs
+   and backup names reject trailing dots or spaces and colons on every
+   platform to prevent Windows path aliases. Initialization, restore,
+   and discard validate the ID before acquiring the workspace lock. The
+   lock protects `.gitignore` initialization and cleanup. A run
+   directory is created exclusively, so a partially failed
+   initialization can remove its own directory without touching a
+   preexisting journal. The writer copies every file to be replaced,
    deleted, or moved into `<run>/files/` with `sync_all`, atomically
    writes `<run>/manifest.json`, with the permissions the system gives a
    new file, recording each path, encoding, original hash, and intended
    written hash, and flushes `<run>/files/`, `<run>/`,
    `.vlie/transactions/`, and `.vlie/` before any source file is
-   mutated.
+   mutated. `TransactionStorage` supplies exclusive creation, durable
+   file writes, renames, file and directory removal, directory creation,
+   and directory flushes. Apply, rollback, restore, discard, and journal
+   cleanup use these same operations with `NativeTransactionStorage`
+   using authorized workspace handles. The writer owns sequencing and
+   rollback, recording deleted files by their canonical manifest path.
 2. **Exclusive sibling temporaries**: opens each replacement's sibling
    `.<name>.vlie-tmp` with `create_new(true)`, tracks ownership
    immediately upon creation, writes the encoded bytes preserving the
@@ -730,14 +745,16 @@ Dirty status is queried through
    `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` (while new moves
    omit `MOVEFILE_REPLACE_EXISTING`) and retry `ERROR_SHARING_VIOLATION`
    for up to two seconds.
-4. **Cleanup**: removes `.vlie/transactions/<run>/` on success. Within a
-   confined worker, directory-relative removal unlinks special entries
-   and symbolic links without opening their targets. Windows removal
-   opens reparse points themselves for deletion and uses disposition
-   flags that permit deleting read-only backup files. If removing
-   `<run>/` fails after edits are already committed, returns
-   `WriteError::CleanupFailed` naming `discard <run>` without rolling
-   back the committed edits.
+4. **Cleanup**: removes `.vlie/transactions/<run>/` on success. The
+   durable commit retains the workspace lock through cleanup. A caller
+   may explicitly interrupt cleanup at this boundary, leaving the
+   committed journal available for recovery. Within a confined worker,
+   directory-relative removal unlinks special entries and symbolic links
+   without opening their targets. Windows removal opens reparse points
+   themselves for deletion and uses disposition flags that permit
+   deleting read-only backup files. If removing `<run>/` fails after
+   edits are already committed, returns `WriteError::CleanupFailed`
+   naming `discard <run>` without rolling back the committed edits.
 
 #### Rollback and recovery
 

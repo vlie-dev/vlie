@@ -6,6 +6,7 @@ use smol_str::SmolStr;
 use std::collections::BTreeMap;
 use std::path::Path;
 use vlie_core::{KmpMetadataVisibility, TargetPlatform};
+use vlie_project_model::refinement::depending_platforms;
 use vlie_project_model::{CompilationConfig, ModuleConfig, ProjectConfig};
 use vlie_workspace::kmp_metadata::*;
 

@@ -1741,9 +1741,10 @@ show it.
   tests/crates/vlie-project-tests/tests/it/maven_public/contracts/pom_models.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/contracts/nested.rs,
   tests/crates/vlie-project-tests/tests/it/sync_core_api/nested_discovery.rs,
-  crates/workspace/vlie-workspace/src/bootstrap/layout.rs,
   tests/crates/vlie-workspace-tests/tests/it/workspace_api/model_resolution.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/placement.rs,
   tests/crates/vlie-workspace-tests/tests/it/changes.rs,
+  tests/crates/vlie-workspace-tests/tests/it/workspace_api/layout.rs,
   tests/crates/vlied-tests/tests/it/watch_session_engine.rs]
 
 `vlie check` MUST NOT report an Error-severity diagnostic on a file that

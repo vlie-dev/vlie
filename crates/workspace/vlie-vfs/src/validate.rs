@@ -76,7 +76,7 @@ pub struct DiskStage {
 }
 
 /// One raw event as [`DiskStagePlan::read`] prepared it.
-pub enum Staged {
+enum Staged {
     /// A created or modified file, or a deleted path.
     Path {
         event: RawFileEvent,
@@ -98,10 +98,51 @@ pub struct DiskStagePlan {
     events: Vec<(RawFileEvent, bool)>,
 }
 
+/// Filesystem observations required to prepare a disk stage. Implementations
+/// must return canonical source paths admitted by the same reader policy as
+/// the plan. A complete walk certifies every admitted source beneath its root.
+pub trait DiskStageSource {
+    /// Whether a path currently names a directory.
+    fn is_directory(&self, path: &Path) -> bool;
+
+    /// Walk the admitted source paths below a directory.
+    fn walk_sources(&self, path: &Path) -> Walk;
+
+    /// Capture the decoded contents or read failure of one source path.
+    ///
+    /// # Errors
+    ///
+    /// Returns the original I/O error kind. Only `NotFound` and
+    /// `NotADirectory` establish absence; other failures keep the existing
+    /// file and report it unread. Oversized files return `DiskRead::TooLarge`.
+    fn read_source(&self, path: &Path) -> io::Result<DiskRead>;
+}
+
+impl DiskStageSource for DiskReader {
+    fn is_directory(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+
+    fn walk_sources(&self, path: &Path) -> Walk {
+        source_files_under(path, self)
+    }
+
+    fn read_source(&self, path: &Path) -> io::Result<DiskRead> {
+        self.read(path)
+    }
+}
+
 impl DiskStagePlan {
     /// Walk each created directory without following links or entering a
     /// pruned directory, and read each admitted or held file once.
     pub fn read(self) -> DiskStage {
+        let reader = self.reader.clone();
+        self.read_from(&reader)
+    }
+
+    /// Prepare a stage from a source of filesystem observations. The plan
+    /// retains its admission policy and coalesces repeated read requests.
+    pub fn read_from(self, source: &impl DiskStageSource) -> DiskStage {
         let Self { reader, events } = self;
         let mut stage = DiskStage {
             reader,
@@ -112,25 +153,25 @@ impl DiskStagePlan {
         let mut rescans: FxHashMap<PathBuf, Arc<Walk>> = FxHashMap::default();
         for (RawFileEvent { path, kind }, held) in events {
             match kind {
-                ChangeKind::Created if path.is_dir() && !held => {
+                ChangeKind::Created if !held && source.is_directory(&path) => {
                     let walk = if let Some(cached) = rescans.get(&path) {
                         Arc::clone(cached)
                     } else {
-                        let walk = Arc::new(source_files_under(&path, &stage.reader));
+                        let walk = Arc::new(source.walk_sources(&path));
                         for file in &walk.files {
-                            stage.read_once(file);
+                            stage.read_once(source, file);
                         }
                         rescans.insert(path.clone(), Arc::clone(&walk));
                         walk
                     };
                     stage.events.push(Staged::Rescan { dir: path, walk });
                 }
-                ChangeKind::Created | ChangeKind::Modified if path.is_dir() => {
+                ChangeKind::Created | ChangeKind::Modified if source.is_directory(&path) => {
                     // A directory that replaced a held file must report a
                     // read failure. Ordinary modified directories require
                     // no content read.
                     if held {
-                        stage.read_once(&path);
+                        stage.read_once(source, &path);
                     }
                     stage.events.push(Staged::Path {
                         admitted: false,
@@ -146,7 +187,7 @@ impl DiskStagePlan {
                 ChangeKind::Created | ChangeKind::Modified => {
                     let admitted = admitted_source(&stage.reader, &path);
                     if admitted || held {
-                        stage.read_once(&path);
+                        stage.read_once(source, &path);
                     }
                     stage.events.push(Staged::Path {
                         admitted,
@@ -161,27 +202,6 @@ impl DiskStagePlan {
 }
 
 impl DiskStage {
-    /// Read-only record of the source reads captured by this stage.
-    pub fn reads(&self) -> &FxHashMap<PathBuf, io::Result<DiskRead>> {
-        &self.reads
-    }
-
-    /// Construct a stage from already captured observations.
-    #[cfg(feature = "test-utils")]
-    pub fn from_observations(
-        reader: DiskReader,
-        events: Vec<Staged>,
-        reads: FxHashMap<PathBuf, io::Result<DiskRead>>,
-        settled: FxHashSet<PathBuf>,
-    ) -> Self {
-        Self {
-            reader,
-            events,
-            reads,
-            settled,
-        }
-    }
-
     /// Leave every file at or under `path` as the VFS holds it when this
     /// stage is applied: a caller that validated a later event for `path`
     /// while the stage waited calls this, because what the stage read
@@ -190,10 +210,10 @@ impl DiskStage {
         self.settled.insert(Vfs::canonical_path(path));
     }
 
-    fn read_once(&mut self, path: &Path) {
+    fn read_once(&mut self, source: &impl DiskStageSource, path: &Path) {
         if !self.reads.contains_key(path) {
             self.reads
-                .insert(path.to_path_buf(), self.reader.read(path));
+                .insert(path.to_path_buf(), source.read_source(path));
         }
     }
 }

@@ -252,7 +252,7 @@ seeded by the bundled manifest (see `SPC-0790`).
 
 ### Discovery and activation of plugins
 
-`vlie_workspace::extensions::collect_extensions` and `apply_extensions`
+`vlie_workspace_extensions::collect_extensions` and `apply_extensions`
 load the Starlark host, compose it with the WebAssembly host, and
 install the structural `ActiveExtensions` Salsa input for both
 `vlie check` (`crates/app/vlied-check/src/load/config.rs`) and
@@ -345,9 +345,9 @@ no diagnostics.
   workspace (`ExtensionTrust::Untrusted`), user rule paths are recorded
   in `skipped` without reading their contents (`REQ-0792`).
 - **Evaluation (`crates/ext/vlie-extension-starlark/src/rules.rs`)**:
-  `RuleModule::load` (wrapped by `vlie_workspace::load_rule_file`)
-  parses, evaluates, and freezes each `.star` file under the same
-  sandboxed globals
+  `RuleModule::load` (wrapped by
+  `vlie_workspace_extensions::load_rule_file`) parses, evaluates, and
+  freezes each `.star` file under the same sandboxed globals
   (`Globals::extended_by(&[LibraryExtension::StructType])`),
   `Dialect::Standard` with `enable_load: false`, source bounds
   (`MAX_SOURCE_BYTES`, `MAX_EXPRESSION_DEPTH`), call-stack cap
@@ -1044,7 +1044,7 @@ which returns the caller's error.
 
 #### Discovery and trust of scripts
 
-`vlie_workspace::collect_scripts` reads the bundled scripts
+`vlie_workspace_extensions::collect_scripts` reads the bundled scripts
 (`vlie_extension_starlark::BUNDLED_SCRIPTS`) and those under a trusted
 workspace's `.vlie/extensions/`. It parses each entry file, which finds
 a syntax error or a `load`, and evaluates none. A project extension
@@ -1373,7 +1373,7 @@ Downstream stage integration:
 ### Extension configuration files and live LSP reload
 
 When any loaded manifest names `plugin.config` files,
-`vlie_workspace::extensions::read_extension_config` walks the project
+`vlie_workspace_extensions::read_extension_config` walks the project
 root in deterministic directory order, skipping hidden directories,
 `target`, `build`, `out`, `node_modules`, symbolic links, files over
 `MAX_CONFIG_BYTES` (64 KiB), non-UTF-8 files, and files past
